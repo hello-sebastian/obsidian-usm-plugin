@@ -1,4 +1,4 @@
-# User Story Map for Obsidian
+# User Story Map for Obsidian (pre-alpha)
 
 Renders a board note as a **2D visual user story map**: columns grouped by
 **Activity → Task → Epic**, rows by **Release**. The map is a read-only,
