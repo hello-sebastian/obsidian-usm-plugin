@@ -23,8 +23,8 @@ npm run e2e:verify -- --port 9333  # alternate port
       "id": "task-columns",
       "name": "Task column count",
       "passed": true,
-      "actual": 4,
-      "expected": 4,
+      "actual": 3,
+      "expected": 3,
       "detail": "Counted .usm-header-cell--task elements in .usm-board-header"
     },
     {
@@ -44,7 +44,7 @@ npm run e2e:verify -- --port 9333  # alternate port
       "detail": "Card count changed after modifying a story note; delayMs=640"
     }
   ],
-  "taskColumns": 4,
+  "taskColumns": 3,
   "screenshot": "e2e/output/board.png",
   "reactivity": { "detected": true, "delayMs": 640, "boundMs": 5000 },
   "errors": []

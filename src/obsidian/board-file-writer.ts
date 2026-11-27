@@ -16,6 +16,7 @@
 import { App, TFile } from 'obsidian';
 import type { HierarchyNoteEntry, StoryEntry } from '../domain/types';
 import { getFrontmatterValue, parseWikilink } from './story-attributes';
+import { yamlScalar } from '../domain/templates';
 import {
 	insertLinkLine,
 	moveLinkLine,
@@ -34,18 +35,6 @@ function folderOf(file: TFile): string {
 /** Full vault path of `<name>.md` in `folder`. */
 function notePath(folder: string, name: string): string {
 	return folder.length === 0 ? `${name}.md` : `${folder}/${name}.md`;
-}
-
-/**
- * Render a frontmatter scalar: a conservative plain-scalar shape stays
- * unquoted, anything else is double-quoted (so titles with colons,
- * hashes, or surrounding spaces stay valid YAML).
- */
-function yamlScalar(value: string): string {
-	if (/^[A-Za-z0-9][A-Za-z0-9 ._-]*$/.test(value)) {
-		return value;
-	}
-	return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 
 /** Lined index of the first frontmatter line whose key matches (ci), or -1. */

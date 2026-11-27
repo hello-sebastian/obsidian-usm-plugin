@@ -42,11 +42,11 @@ describe('buildStoryNoteContent', () => {
 		expect(content).toBe(
 			[
 				'---',
-				'story: Validate email',
-				'activity: [[Onboarding]]',
-				'task: [[Sign up]]',
-				'epic: [[Registration]]',
-				'release: [[v1.0]]',
+				'story: "Validate email"',
+				'activity: "[[Onboarding]]"',
+				'task: "[[Sign up]]"',
+				'epic: "[[Registration]]"',
+				'release: "[[v1.0]]"',
 				'---',
 				'',
 			].join('\n'),
@@ -54,11 +54,16 @@ describe('buildStoryNoteContent', () => {
 	});
 	it('omits relations that are missing or empty', () => {
 		const content = buildStoryNoteContent({ title: 'Solo' });
-		expect(content).toBe(['---', 'story: Solo', '---', ''].join('\n'));
+		expect(content).toBe(['---', 'story: "Solo"', '---', ''].join('\n'));
 	});
+	it('quotes titles and relations that YAML would re-interpret', () => {
+		expect(buildStoryNoteContent({ title: '2.0' })).toContain('story: "2.0"');
+		expect(buildHierarchyNoteContent({ object: 'release', title: '2.0' })).toContain('title: "2.0"');
+	});
+
 	it('drops empty-string relations', () => {
 		const content = buildStoryNoteContent({ title: 'Solo', release: '' });
-		expect(content).toBe(['---', 'story: Solo', '---', ''].join('\n'));
+		expect(content).toBe(['---', 'story: "Solo"', '---', ''].join('\n'));
 	});
 });
 
@@ -66,13 +71,13 @@ describe('buildHierarchyNoteContent', () => {
 	it('emits the flag and title for a release (no relations)', () => {
 		const content = buildHierarchyNoteContent({ object: 'release', title: 'v1.0' });
 		expect(content).toBe(
-			['---', 'usm-object: release', 'title: v1.0', '---', ''].join('\n'),
+			['---', 'usm-object: release', 'title: "v1.0"', '---', ''].join('\n'),
 		);
 	});
 	it('emits the flag and title for an activity (no relations)', () => {
 		const content = buildHierarchyNoteContent({ object: 'activity', title: 'Onboarding' });
 		expect(content).toBe(
-			['---', 'usm-object: activity', 'title: Onboarding', '---', ''].join('\n'),
+			['---', 'usm-object: activity', 'title: "Onboarding"', '---', ''].join('\n'),
 		);
 	});
 	it('emits the activity relation for a task', () => {
@@ -82,7 +87,7 @@ describe('buildHierarchyNoteContent', () => {
 			parent: 'Onboarding',
 		});
 		expect(content).toBe(
-			['---', 'usm-object: task', 'title: Sign up', 'activity: [[Onboarding]]', '---', ''].join('\n'),
+			['---', 'usm-object: task', 'title: "Sign up"', 'activity: "[[Onboarding]]"', '---', ''].join('\n'),
 		);
 	});
 	it('emits the task relation for an epic', () => {
@@ -92,7 +97,7 @@ describe('buildHierarchyNoteContent', () => {
 			parent: 'Sign up',
 		});
 		expect(content).toBe(
-			['---', 'usm-object: epic', 'title: Registration', 'task: [[Sign up]]', '---', ''].join('\n'),
+			['---', 'usm-object: epic', 'title: "Registration"', 'task: "[[Sign up]]"', '---', ''].join('\n'),
 		);
 	});
 	it('ignores a parent passed for a top-level object', () => {

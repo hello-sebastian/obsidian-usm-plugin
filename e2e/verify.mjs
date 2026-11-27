@@ -215,8 +215,8 @@ function failedCheck(id, name, expected, detail) {
 
 /**
  * Check 1 (FR-002-011, SC-002-004): count the task columns.
- * Counts `.usm-board-header .usm-header-cell--task` elements; expected 4
- * (contracts/test-vault-structure.md).
+ * Counts `.usm-board-header .usm-header-cell--task` elements; expected 3
+ * (contracts/test-vault-structure.md — 003 hierarchy-note format).
  */
 async function checkTaskColumns(session) {
 	const count = await session.evaluate(
@@ -225,9 +225,9 @@ async function checkTaskColumns(session) {
 	return {
 		id: 'task-columns',
 		name: 'Task column count',
-		passed: count === 4,
+		passed: count === 3,
 		actual: count,
-		expected: 4,
+		expected: 3,
 		detail: 'Counted .usm-header-cell--task elements in .usm-board-header',
 	};
 }
@@ -416,7 +416,7 @@ async function main() {
 		checks.push(c);
 		taskColumns = c.actual;
 	} catch (err) {
-		checks.push(failedCheck('task-columns', 'Task column count', 4, err.message));
+		checks.push(failedCheck('task-columns', 'Task column count', 3, err.message));
 		errors.push(`task-columns: ${err.message}`);
 	}
 

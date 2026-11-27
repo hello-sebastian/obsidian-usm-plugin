@@ -19,6 +19,15 @@ export type HierarchyObjectType = 'release' | 'activity' | 'task' | 'epic';
 export const UNTITLED = 'Untitled';
 
 /**
+ * Render a frontmatter scalar: always double-quoted (backslashes and
+ * quotes escaped) so titles and relations stay a plain string even when
+ * they look like numbers, booleans or wikilinks.
+ */
+export function yamlScalar(value: string): string {
+	return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
+/**
  * Sanitize a title into a safe file name: remove characters invalid in
  * file names, collapse surrounding whitespace, strip leading dots.
  * Returns {@link UNTITLED} when nothing usable remains.
@@ -95,7 +104,7 @@ export interface StoryNoteSpec {
  * left empty for the user to fill in.
  */
 export function buildStoryNoteContent(spec: StoryNoteSpec): string {
-	const lines = ['---', `story: ${spec.title}`];
+	const lines = ['---', `story: ${yamlScalar(spec.title)}`];
 	for (const [key, value] of [
 		['activity', spec.activity],
 		['task', spec.task],
@@ -104,7 +113,7 @@ export function buildStoryNoteContent(spec: StoryNoteSpec): string {
 	] as const) {
 		const trimmed = value?.trim();
 		if (trimmed !== undefined && trimmed.length > 0) {
-			lines.push(`${key}: [[${trimmed}]]`);
+			lines.push(`${key}: ${yamlScalar(`[[${trimmed}]]`)}`);
 		}
 	}
 	lines.push('---', '');
@@ -128,13 +137,13 @@ export interface HierarchyNoteSpec {
  * (→ task); releases and activities carry no relations.
  */
 export function buildHierarchyNoteContent(spec: HierarchyNoteSpec): string {
-	const lines = ['---', `usm-object: ${spec.object}`, `title: ${spec.title}`];
+	const lines = ['---', `usm-object: ${spec.object}`, `title: ${yamlScalar(spec.title)}`];
 	const parent = spec.parent?.trim();
 	if (parent !== undefined && parent.length > 0) {
 		if (spec.object === 'task') {
-			lines.push(`activity: [[${parent}]]`);
+			lines.push(`activity: ${yamlScalar(`[[${parent}]]`)}`);
 		} else if (spec.object === 'epic') {
-			lines.push(`task: [[${parent}]]`);
+			lines.push(`task: ${yamlScalar(`[[${parent}]]`)}`);
 		}
 	}
 	lines.push('---', '');

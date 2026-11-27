@@ -56,7 +56,7 @@ npm run e2e:verify
 **Expected** (see [verification report contract](./contracts/verification-report.md)):
 - A JSON report is written to `e2e/output/report.json` and printed to stdout.
 - `status: "pass"`.
-- `taskColumns: 4` — matching the [known baseline](./contracts/test-vault-structure.md) with 100% accuracy (SC-002-004).
+- `taskColumns: 3` — matching the [known baseline](./contracts/test-vault-structure.md) with 100% accuracy (SC-002-004).
 - A screenshot is captured at `e2e/output/board.png` showing the 2D layout: header rows, release sections, epic columns, story cards (SC-002-005).
 - `reactivity.detected: true` with `delayMs <= 5000` (SC-002-006).
 - Exit code 0.
@@ -111,7 +111,7 @@ npm run e2e:verify
 
 ## Part 2: Manual Test & Preview Workflow (003)
 
-The skill itself (`.github/skills/usm-e2e/SKILL.md`) is the day-to-day reference; this guide validates that the skill, the CLI, the fixtures, and the convention all work together.
+The skill itself (`.opencode/skills/usm-e2e/SKILL.md`) is the day-to-day reference; this guide validates that the skill, the CLI, the fixtures, and the convention all work together.
 
 ### Prerequisites
 
@@ -144,7 +144,7 @@ In a fresh agent session with only the repository:
 npm run e2e:verify
 ```
 
-**Expected**: `status: "pass"`, `taskColumns: 4` (the Part 1 baseline is untouched by this feature), screenshot at `e2e/output/board.png`, exit 0.
+**Expected**: `status: "pass"`, `taskColumns: 3` (the 003 hierarchy-note fixture baseline), screenshot at `e2e/output/board.png`, exit 0.
 
 ### Scenario 3 — Ad-hoc inspection CLI (US-003-02, SC-003-004)
 
@@ -185,7 +185,7 @@ node e2e/inspect.mjs screenshot e2e/output/extended-board.png
 
 **Expected**: the extended board renders its own baseline — 4 release sections (Unassigned first), 9 cards, the long epic title clamped — per [extended-board-baseline.md](./contracts/extended-board-baseline.md).
 
-**Multi-board coexistence (US-003-03 scenario 5)**: open `Board.md` again and re-check the Part 1 baseline (`taskColumns: 4`, 8 cards). **Expected**: each board renders its own structure independently, in either order, with no cross-board interference.
+**Multi-board coexistence (US-003-03 scenario 5)**: open `Board.md` again and re-check the 003 baseline (`taskColumns: 3`, 8 cards). **Expected**: each board renders its own structure independently, in either order, with no cross-board interference.
 
 **Same-folder arrangement (ad-hoc, R-003-6)**: create a variant board file in the vault root (distinct name, e.g. `Board variant.md`), verify it renders independently alongside `Board.md`, delete it, and confirm `git status` is clean. **Expected**: the same-folder arrangement works and leaves no trace.
 
