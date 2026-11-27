@@ -535,10 +535,8 @@ export class BoardView extends FileView {
 		plan: StoryMovePlan,
 	): Promise<void> {
 		await moveStoryInBoard(this.app, file, entry, plan);
-		// Re-render synchronously so the new position is visible immediately.
-		// The file still emits a change event; the debounced refresh is a
-		// harmless no-op re-render.
-		this.refreshMap();
+		// Render once the cache catches up — see renderAfterWrite.
+		this.renderAfterWrite(file);
 	}
 
 	/**
@@ -653,7 +651,7 @@ export class BoardView extends FileView {
 	/** Write the moved epic via the board-file writer, then re-render. */
 	private async applyEpicMove(file: TFile, plan: EpicMovePlan): Promise<void> {
 		await moveEpicInBoard(this.app, file, plan);
-		this.refreshMap();
+		this.renderAfterWrite(file);
 	}
 
 	/**
@@ -760,7 +758,7 @@ export class BoardView extends FileView {
 	/** Write the moved task via the board-file writer, then re-render. */
 	private async applyTaskMove(file: TFile, plan: TaskMovePlan): Promise<void> {
 		await moveTaskInBoard(this.app, file, plan);
-		this.refreshMap();
+		this.renderAfterWrite(file);
 	}
 
 	/**
@@ -816,7 +814,7 @@ export class BoardView extends FileView {
 	/** Write the moved activity via the board-file writer, then re-render. */
 	private async applyActivityMove(file: TFile, plan: ActivityMovePlan): Promise<void> {
 		await moveActivityInBoard(this.app, file, plan);
-		this.refreshMap();
+		this.renderAfterWrite(file);
 	}
 
 	/**
@@ -898,6 +896,60 @@ export class BoardView extends FileView {
 			return;
 		}
 		this.renderMap();
+	}
+
+	/**
+	 * Re-render once the metadata cache catches up with a move's writes.
+	 *
+	 * `vault.process()` resolves before `metadataCache` re-indexes the
+	 * written file — an immediate `refreshMap()` re-renders the pre-move
+	 * (stale) state, and the board visibly flip-flops onto the correct
+	 * state when the debounced live-update fires 250 ms later. The
+	 * `changed` event for the board file fires (with the cache already
+	 * fresh) ~15–40 ms after the write, so render on that event; the
+	 * bounded timeout is a safety net for a missed event. Every move
+	 * rewrites the board file, so its event is the one trigger.
+	 */
+	private renderAfterWrite(file: TFile): void {
+		const mc = this.app.metadataCache as unknown as {
+			on?: (name: string, cb: (file: TAbstractFile) => void) => unknown;
+			offref?: (ref: unknown) => void;
+		};
+		let done = false;
+		let ref: unknown = null;
+		let timer: number | null = null;
+		const cleanup = (): void => {
+			if (timer !== null) {
+				window.clearTimeout(timer);
+				timer = null;
+			}
+			if (ref !== null && typeof mc.offref === 'function') {
+				try {
+					mc.offref(ref);
+				} catch {
+					// Mock metadata caches may lack .offref — ignore.
+				}
+			}
+			ref = null;
+		};
+		const finish = (): void => {
+			if (done) {
+				return;
+			}
+			done = true;
+			cleanup();
+			// Skip the re-render when the view is closed or torn down.
+			if (this.mapContainerEl === null || this.file === null) {
+				return;
+			}
+			this.refreshMap();
+		};
+		ref = mc.on?.('changed', (file2) => {
+			if (file2 !== null && file2.path === file.path) {
+				finish();
+			}
+		}) ?? null;
+		timer = window.setTimeout(finish, 200);
 	}
 
 	/** The last built grid model (for the renderer / debug panel). */
