@@ -42,9 +42,21 @@ import {
 } from './board-parser';
 import { buildGridModel } from '../domain/board-model';
 import { BoardRenderer } from '../ui/board-renderer';
+import type { ActivityInfo, EpicColumnInfo, TaskInfo } from '../ui/board-renderer';
+import {
+	moveActivityInBoard,
+	moveEpicInBoard,
+	moveStoryInBoard,
+	moveTaskInBoard,
+	type ActivityMovePlan,
+	type EpicMovePlan,
+	type StoryMovePlan,
+	type TaskMovePlan,
+} from './board-file-writer';
 import { DebugPanel } from '../ui/debug-panel';
 import { debounce, type DebouncedFn } from '../domain/debounce';
-import type { GridModel } from '../domain/types';
+import type { GridModel, HierarchyNoteEntry, StoryEntry } from '../domain/types';
+import { UNASSIGNED } from '../domain/types';
 
 /** Custom view type for the board view (stable once released). */
 export const BOARD_VIEW_TYPE = 'usm-board-view';
@@ -92,6 +104,9 @@ export class BoardView extends FileView {
 
 	/** The last built grid model (used by the renderer / debug panel). */
 	private model: GridModel | null = null;
+
+	/** Hierarchy notes from the last parse (T012–T015 move resolution). */
+	private hierarchy: HierarchyNoteEntry[] = [];
 
 	/**
 	 * Debounced map refresh (T019, FR-013). Coalesces bursts of
@@ -304,8 +319,16 @@ export class BoardView extends FileView {
 		if (file === null) {
 			return;
 		}
+		// Capture the outgoing scroll position so the re-render restores it
+		// (T012–T015) — a full re-render would otherwise snap the board back
+		// to the top after every drag & drop.
+		const prevContainer = this.mapContainerEl;
+		const scrollTop = prevContainer?.scrollTop ?? 0;
+		const scrollLeft = prevContainer?.scrollLeft ?? 0;
+
 		const parsed = parseBoardEntries(this.app, file);
 		this.model = buildGridModel(parsed.stories, parsed.hierarchy);
+		this.hierarchy = parsed.hierarchy;
 
 		// Track the board file + every linked note so live-update events
 		// can be filtered to only the notes that affect this map (T019,
@@ -339,9 +362,461 @@ export class BoardView extends FileView {
 		};
 		// Measure the render duration for the debug panel (T022, FR-020).
 		const renderStart = performance.now();
-		new BoardRenderer(container, openLink).render(this.model);
+		new BoardRenderer(container, openLink, this.onStoryDrop, this.onEpicDrop, this.onTaskDrop, this.onActivityDrop).render(this.model);
 		this.lastRenderMs = performance.now() - renderStart;
+		container.scrollTop = scrollTop;
+		container.scrollLeft = scrollLeft;
 		this.syncDebugPanel();
+	}
+
+	/**
+	 * Bound handler for the renderer's story-drop callback (T012).
+	 * `this.onStoryDrop` is passed to the renderer so no re-render is
+	 * scheduled from inside the callback.
+	 */
+	private readonly onStoryDrop = (
+		entry: StoryEntry,
+		sourceCellKey: string,
+		targetCellKey: string,
+		boundary: number,
+	): void => {
+		this.handleStoryDrop(entry, sourceCellKey, targetCellKey, boundary);
+	};
+
+	/**
+	 * Bound handler for the renderer's epic-drop callback (T013).
+	 * `this.onEpicDrop` is passed to the renderer so no re-render is
+	 * scheduled from inside the callback.
+	 */
+	private readonly onEpicDrop = (
+		sourcePath: string,
+		sourceBoundary: number,
+		targetBoundary: number,
+		targetColumn: EpicColumnInfo,
+	): void => {
+		this.handleEpicDrop(sourcePath, sourceBoundary, targetBoundary, targetColumn);
+	};
+
+	/**
+	 * Bound handler for the renderer's task-drop callback (T014).
+	 * `this.onTaskDrop` is passed to the renderer so no re-render is
+	 * scheduled from inside the callback.
+	 */
+	private readonly onTaskDrop = (
+		sourcePath: string,
+		sourceBoundary: number,
+		targetBoundary: number,
+		targetColumn: TaskInfo,
+	): void => {
+		this.handleTaskDrop(sourcePath, sourceBoundary, targetBoundary, targetColumn);
+	};
+
+	/**
+	 * Bound handler for the renderer's activity-drop callback (T015).
+	 * `this.onActivityDrop` is passed to the renderer so no re-render is
+	 * scheduled from inside the callback.
+	 */
+	private readonly onActivityDrop = (
+		sourcePath: string,
+		sourceBoundary: number,
+		targetBoundary: number,
+		targetColumn: ActivityInfo,
+	): void => {
+		this.handleActivityDrop(sourcePath, sourceBoundary, targetBoundary, targetColumn);
+	};
+
+	/**
+	 * Handle a story dropped onto a target cell (T012). Computes the write
+	 * plan (self-drop = cancel; relation updates via the board-file writer)
+	 * and re-renders with scroll preservation once the write lands.
+	 */
+	private handleStoryDrop(
+		entry: StoryEntry,
+		sourceCellKey: string,
+		targetCellKey: string,
+		boundary: number,
+	): void {
+		const model = this.model;
+		const file = this.file;
+		if (model === null || file === null) {
+			return;
+		}
+		const sourceCell = model.cells.get(sourceCellKey);
+		if (sourceCell === undefined) {
+			return;
+		}
+		const sourceIndex = sourceCell.indexOf(entry);
+		if (sourceIndex === -1) {
+			return;
+		}
+
+		// Self-drop = cancel: the story lands back at its current slot.
+		const sameCell = targetCellKey === sourceCellKey;
+		if (sameCell && (boundary === sourceIndex || boundary === sourceIndex + 1)) {
+			return;
+		}
+
+		const targetCell = model.cells.get(targetCellKey) ?? [];
+		const remaining = targetCell.filter((candidate) => candidate !== entry);
+		const insertAt = sameCell
+			? boundary < sourceIndex
+				? boundary
+				: boundary - 1
+			: boundary;
+		if (insertAt < 0 || insertAt > remaining.length) {
+			return;
+		}
+
+		const plan = {
+			remaining,
+			insertAt,
+			...this.resolveStoryMoveSlots(targetCellKey),
+		};
+		void this.applyStoryMove(file, entry, plan).catch((err: unknown) => {
+			console.error('USM: story move failed', err);
+		});
+	}
+
+	/**
+	 * Resolve the relation slots for a story landing in `targetCellKey`
+	 * (T012): epic and release always (set or remove); stored task/activity
+	 * re-derive from the target chain (or remove when broken). The caller
+	 * passes the fresh hierarchy data through the model's header links.
+	 */
+	private resolveStoryMoveSlots(
+		targetCellKey: string,
+	): {
+		epicLink: string | null;
+		releaseLink: string | null;
+		taskLink: string | null;
+		activityLink: string | null;
+	} {
+		const model = this.model;
+		const parts = targetCellKey.split('::');
+		const epicKey = parts[2] ?? UNASSIGNED;
+		const releaseKey = parts[3] ?? UNASSIGNED;
+		const basename = (path: string): string =>
+			path.split('/').pop()?.replace(/\.md$/, '') ?? path;
+		const headerLinks = model?.headerLinks;
+
+		const epicPath =
+			epicKey !== UNASSIGNED ? headerLinks?.get(`epic:${epicKey}`) : undefined;
+		const releasePath =
+			releaseKey !== UNASSIGNED ? headerLinks?.get(`release:${releaseKey}`) : undefined;
+
+		let epicLink: string | null = null;
+		let taskLink: string | null = null;
+		let activityLink: string | null = null;
+		if (epicPath !== undefined) {
+			epicLink = `[[${basename(epicPath)}]]`;
+			// Derive the task/activity chain from the epic's own note.
+			const epicNote = this.hierarchy.find((n) => n.targetPath === epicPath);
+			const taskNote =
+				epicNote?.parentPath != null
+					? this.hierarchy.find((n) => n.targetPath === epicNote.parentPath)
+					: undefined;
+			const activityNote =
+				taskNote?.parentPath != null
+					? this.hierarchy.find((n) => n.targetPath === taskNote.parentPath)
+					: undefined;
+			taskLink = taskNote != null ? `[[${basename(taskNote.targetPath)}]]` : null;
+			activityLink = activityNote != null ? `[[${basename(activityNote.targetPath)}]]` : null;
+		}
+		const releaseLink =
+			releasePath !== undefined ? `[[${basename(releasePath)}]]` : null;
+
+		return { epicLink, releaseLink, taskLink, activityLink };
+	}
+
+	/** Write the moved story via the board-file writer, then re-render. */
+	private async applyStoryMove(
+		file: TFile,
+		entry: StoryEntry,
+		plan: StoryMovePlan,
+	): Promise<void> {
+		await moveStoryInBoard(this.app, file, entry, plan);
+		// Re-render synchronously so the new position is visible immediately.
+		// The file still emits a change event; the debounced refresh is a
+		// harmless no-op re-render.
+		this.refreshMap();
+	}
+
+	/**
+	 * Handle an epic dropped onto a target position (T013). The epic's own
+	 * `task` relation (and its child stories' stored `task`/`activity`
+	 * relations) update when the epic crosses parents; within-task reorders
+	 * leave relations untouched. Self-drop cancels. A broken target chain
+	 * (unresolvable task/activity) is a cancel.
+	 */
+	private handleEpicDrop(
+		sourcePath: string,
+		sourceBoundary: number,
+		targetBoundary: number,
+		targetColumn: EpicColumnInfo,
+	): void {
+		const model = this.model;
+		const file = this.file;
+		if (model === null || file === null) {
+			return;
+		}
+		const source = this.hierarchy.find(
+			(n) => n.kind === 'epic' && n.targetPath === sourcePath,
+		);
+		if (source === undefined) {
+			return;
+		}
+
+		// Self-drop = cancel: the epic lands back at its current slot.
+		if (targetBoundary === sourceBoundary || targetBoundary === sourceBoundary + 1) {
+			return;
+		}
+
+		// Resolve the target chain through the flattened column the pointer
+		// hovers over — the epic lands in that column's parent context.
+		const targetTask = this.hierarchy.find(
+			(n) => n.kind === 'task' && n.key === targetColumn.taskKey,
+		);
+		const targetActivity =
+			targetTask?.parentPath != null
+				? this.hierarchy.find((n) => n.targetPath === targetTask.parentPath)
+				: undefined;
+		if (
+			targetTask === undefined ||
+			targetTask.targetPath === null ||
+			targetActivity === undefined
+		) {
+			return;
+		}
+
+		const sameTask = source.parentPath === targetTask.targetPath;
+		const basename = (path: string): string =>
+			path.split('/').pop()?.replace(/\.md$/, '') ?? path;
+		const newTaskLink = sameTask ? null : `[[${basename(targetTask.targetPath)}]]`;
+		const newActivityLink = sameTask
+			? null
+			: `[[${basename(targetActivity.targetPath)}]]`;
+
+		// Healthy-chain epics in body order — the same sequence the renderer
+		// flattens into leaf columns (broken-chain epics are not draggable).
+		const isHealthy = (n: HierarchyNoteEntry): boolean => {
+			const task =
+				n.parentPath !== null
+					? this.hierarchy.find((x) => x.targetPath === n.parentPath)
+					: undefined;
+			if (task === undefined) {
+				return false;
+			}
+			const activity =
+				task.parentPath !== null
+					? this.hierarchy.find((x) => x.targetPath === task.parentPath)
+					: undefined;
+			return activity !== undefined;
+		};
+		const healthy = this.hierarchy.filter(
+			(n) => n.kind === 'epic' && isHealthy(n),
+		);
+		const allRemaining = healthy.filter((n) => n.targetPath !== sourcePath);
+		// The boundary is an insertion point into the pre-drop flattened order.
+		// Removing the dragged epic shifts every later position down by one.
+		const globalPosition =
+			targetBoundary > sourceBoundary ? targetBoundary - 1 : targetBoundary;
+		let localIndex = 0;
+		for (let i = 0; i < allRemaining.length && i < globalPosition; i += 1) {
+			if (allRemaining[i]?.parentPath === targetTask.targetPath) {
+				localIndex += 1;
+			}
+		}
+
+		const children: StoryEntry[] = [];
+		for (const cell of model.cells.values()) {
+			for (const story of cell) {
+				if (story.attributes.epic?.linkPath === sourcePath) {
+					children.push(story);
+				}
+			}
+		}
+
+		const plan: EpicMovePlan = {
+			source,
+			targetTaskPath: targetTask.targetPath,
+			insertAt: localIndex,
+			newTaskLink,
+			newChildTaskLink: newTaskLink,
+			newChildActivityLink: newActivityLink,
+			children,
+		};
+		void this.applyEpicMove(file, plan).catch((err: unknown) => {
+			console.error('USM: epic move failed', err);
+		});
+	}
+
+	/** Write the moved epic via the board-file writer, then re-render. */
+	private async applyEpicMove(file: TFile, plan: EpicMovePlan): Promise<void> {
+		await moveEpicInBoard(this.app, file, plan);
+		this.refreshMap();
+	}
+
+	/**
+	 * Handle a task dropped onto a target position (T014). The task's own
+	 * `activity` relation (and its child stories' stored `activity` relations)
+	 * update when the task crosses parents; within-activity reorders leave
+	 * relations untouched. Self-drop cancels. A broken target chain
+	 * (unresolvable activity) is a cancel.
+	 */
+	private handleTaskDrop(
+		sourcePath: string,
+		sourceBoundary: number,
+		targetBoundary: number,
+		targetColumn: TaskInfo,
+	): void {
+		const model = this.model;
+		const file = this.file;
+		if (model === null || file === null) {
+			return;
+		}
+		const source = this.hierarchy.find(
+			(n) => n.kind === 'task' && n.targetPath === sourcePath,
+		);
+		if (source === undefined) {
+			return;
+		}
+
+		// Self-drop = cancel: the task lands back at its current slot.
+		if (targetBoundary === sourceBoundary || targetBoundary === sourceBoundary + 1) {
+			return;
+		}
+
+		// Resolve the target activity by key — the task lands in that
+		// activity's sequence of tasks.
+		const targetActivity = this.hierarchy.find(
+			(n) => n.kind === 'activity' && n.key === targetColumn.activityKey,
+		);
+		if (targetActivity === undefined || targetActivity.targetPath === null) {
+			return;
+		}
+
+		// Healthy-chain tasks in body order — the same sequence the renderer
+		// flattens into header cells (broken-chain tasks are inert).
+		const isHealthy = (n: HierarchyNoteEntry): boolean => {
+			if (n.kind !== 'task' || n.parentPath === null) {
+				return false;
+			}
+			return this.hierarchy.some(
+				(x) => x.kind === 'activity' && x.targetPath === n.parentPath,
+			);
+		};
+		const healthy = this.hierarchy.filter(isHealthy);
+		const allRemaining = healthy.filter((n) => n.targetPath !== sourcePath);
+		// The boundary is an insertion point into the pre-drop flattened order.
+		// Removing the dragged task shifts every later position down by one.
+		const globalPosition =
+			targetBoundary > sourceBoundary ? targetBoundary - 1 : targetBoundary;
+		let localIndex = 0;
+		for (let i = 0; i < allRemaining.length && i < globalPosition; i += 1) {
+			if (allRemaining[i]?.parentPath === targetActivity.targetPath) {
+				localIndex += 1;
+			}
+		}
+
+		const children: StoryEntry[] = [];
+		for (const cell of model.cells.values()) {
+			for (const story of cell) {
+				const epicLinkPath = story.attributes.epic?.linkPath;
+				if (epicLinkPath === null || epicLinkPath === undefined) {
+					continue;
+				}
+				const epicNote = this.hierarchy.find(
+					(n) => n.kind === 'epic' && n.targetPath === epicLinkPath,
+				);
+				if (epicNote === undefined || epicNote.parentPath === null) {
+					continue;
+				}
+				if (epicNote.parentPath === sourcePath) {
+					children.push(story);
+				}
+			}
+		}
+
+		const sameActivity = source.parentPath === targetActivity.targetPath;
+		const basename = (path: string): string =>
+			path.split('/').pop()?.replace(/\.md$/, '') ?? path;
+		const newActivityLink = sameActivity
+			? null
+			: `[[${basename(targetActivity.targetPath)}]]`;
+
+		const plan: TaskMovePlan = {
+			source,
+			targetActivityPath: targetActivity.targetPath,
+			insertAt: localIndex,
+			newActivityLink,
+			newChildActivityLink: newActivityLink,
+			children,
+		};
+		void this.applyTaskMove(file, plan).catch((err: unknown) => {
+			console.error('USM: task move failed', err);
+		});
+	}
+
+	/** Write the moved task via the board-file writer, then re-render. */
+	private async applyTaskMove(file: TFile, plan: TaskMovePlan): Promise<void> {
+		await moveTaskInBoard(this.app, file, plan);
+		this.refreshMap();
+	}
+
+	/**
+	 * Handle an activity dropped onto a target position (T015). Activities
+	 * are top-level and carry no relations — only the body order moves.
+	 * Self-drop cancels.
+	 */
+	private handleActivityDrop(
+		sourcePath: string,
+		sourceBoundary: number,
+		targetBoundary: number,
+		targetColumn: ActivityInfo,
+	): void {
+		const file = this.file;
+		if (file === null) {
+			return;
+		}
+		const source = this.hierarchy.find(
+			(n) => n.kind === 'activity' && n.targetPath === sourcePath,
+		);
+		if (source === undefined) {
+			return;
+		}
+
+		// Self-drop = cancel: the activity lands back at its current slot.
+		if (targetBoundary === sourceBoundary || targetBoundary === sourceBoundary + 1) {
+			return;
+		}
+
+		// Resolve the target activity by key — the activity lands in that
+		// position in the activities sequence.
+		const targetActivity = this.hierarchy.find(
+			(n) => n.kind === 'activity' && n.key === targetColumn.activityKey,
+		);
+		if (targetActivity === undefined || targetActivity.targetPath === null) {
+			return;
+		}
+
+		// Activities are top-level — the insertion index is the global position
+		// (Removing the dragged activity shifts every later position down by one).
+		const healthy = this.hierarchy.filter((n) => n.kind === 'activity');
+		const allRemaining = healthy.filter((n) => n.targetPath !== sourcePath);
+		const globalPosition =
+			targetBoundary > sourceBoundary ? targetBoundary - 1 : targetBoundary;
+		const insertAt = Math.max(0, Math.min(globalPosition, allRemaining.length));
+
+		const plan: ActivityMovePlan = { source, insertAt };
+		void this.applyActivityMove(file, plan).catch((err: unknown) => {
+			console.error('USM: activity move failed', err);
+		});
+	}
+
+	/** Write the moved activity via the board-file writer, then re-render. */
+	private async applyActivityMove(file: TFile, plan: ActivityMovePlan): Promise<void> {
+		await moveActivityInBoard(this.app, file, plan);
+		this.refreshMap();
 	}
 
 	/**

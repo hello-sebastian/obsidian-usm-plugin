@@ -26,7 +26,18 @@
  * Integration into the grid renderer is provided by T016.
  */
 import type { StoryEntry } from '../domain/types';
+import { startDrag, type DragMoveInfo, type SlotHighlight } from './drag-drop';
 import { t } from './en';
+
+/** Drag wiring provided by the renderer (T012, FR-012..FR-019). */
+export interface StoryCardDrag {
+	/** Returns the slot the pointer is over (or null). */
+	onDragMove: (info: DragMoveInfo) => SlotHighlight | null;
+	/** Called on drop with the final pointer position (engine recomputes the slot). */
+	onDragEnd: (info: DragMoveInfo) => void;
+	/** Called on cancel (Escape / pointercancel). */
+	onDragCancel?: () => void;
+}
 
 /**
  * Create a story card in `parent` for `entry`.
@@ -35,12 +46,16 @@ import { t } from './en';
  * @param entry The story entry to render.
  * @param openNote Callback that opens a note by its resolved path (FR-019).
  *   Provided by the view/renderer. Never invoked for broken entries.
+ * @param drag Optional drag wiring. When omitted (or for broken entries,
+ *   which are never draggable — FR-012), the card is inert for pointer
+ *   drags: no `.usm-draggable` class, no pointer listeners.
  * @returns The created card element.
  */
 export function createStoryCard(
 	parent: HTMLElement,
 	entry: StoryEntry,
 	openNote: (path: string) => void,
+	drag?: StoryCardDrag,
 ): HTMLElement {
 	const card = parent.createDiv({ cls: 'usm-story-card' });
 
@@ -88,6 +103,20 @@ export function createStoryCard(
 			openNote(targetPath);
 		}
 	});
+
+	// Drag wiring (T012, FR-012..FR-019). The engine owns the pointer
+	// mechanics (ghost, slot highlight, auto-scroll, Escape-cancel,
+	// interactive-element rejection). Interactive elements inside the card
+	// never start the drag (FR-014, engine-enforced).
+	if (drag !== undefined) {
+		card.addClass('usm-draggable');
+		startDrag({
+			sourceEl: card,
+			onDragMove: drag.onDragMove,
+			onDragEnd: drag.onDragEnd,
+			onDragCancel: drag.onDragCancel,
+		});
+	}
 
 	return card;
 }

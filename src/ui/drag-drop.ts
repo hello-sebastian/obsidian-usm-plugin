@@ -61,6 +61,8 @@ export interface DragMoveInfo {
 	mode: DragMode;
 	/** The slot the caller reports under the cursor (null = none). */
 	slot: SlotHighlight | null;
+	/** The element the drag started from (the card / header / cell). */
+	sourceEl: HTMLElement;
 }
 
 export interface DragStartOptions {
@@ -319,6 +321,7 @@ export function startDrag(options: DragStartOptions): DragSession {
 			y: lastY,
 			mode,
 			slot: lastSlot,
+			sourceEl,
 		};
 		const slot = options.onDragMove?.(info) ?? null;
 		drawHighlight(slot);
@@ -335,10 +338,10 @@ export function startDrag(options: DragStartOptions): DragSession {
 		lastX = evt.clientX;
 		lastY = evt.clientY;
 		// Re-evaluate the slot at the final drop position.
-		const info: DragMoveInfo = { x: lastX, y: lastY, mode, slot: lastSlot };
+		const info: DragMoveInfo = { x: lastX, y: lastY, mode, slot: lastSlot, sourceEl };
 		const slot = options.onDragMove?.(info) ?? null;
 		drawHighlight(slot);
-		const finalInfo: DragMoveInfo = { x: lastX, y: lastY, mode, slot };
+		const finalInfo: DragMoveInfo = { x: lastX, y: lastY, mode, slot, sourceEl };
 		teardown();
 		options.onDragEnd?.(finalInfo);
 	}
@@ -390,9 +393,15 @@ export function startDrag(options: DragStartOptions): DragSession {
 			return;
 		}
 		// Interactive elements inside the dragged object never start a drag.
+		// The source element itself (e.g. a role=button card) is not
+		// "inside the source" — it is the dragged object.
 		const target = evt.target as Element | null;
 		const interactive: Element | null = target?.closest(INTERACTIVE_SELECTOR) ?? null;
-		if (interactive !== null && sourceEl.contains(interactive)) {
+		if (
+			interactive !== null &&
+			interactive !== sourceEl &&
+			sourceEl.contains(interactive)
+		) {
 			return;
 		}
 		if (!canStart(evt)) {

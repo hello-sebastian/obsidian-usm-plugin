@@ -266,3 +266,656 @@ describe('board-body link operations (T006)', () => {
 		expect(lines[7]).toBe('- [[S1]]');
 	});
 });
+
+// --- moveStoryInBoard (T012) --------------------------------------------------
+
+import { moveStoryInBoard, type StoryMovePlan } from '../../src/obsidian/board-file-writer';
+import type { StoryEntry } from '../../src/domain/types';
+
+interface MockAppWithCache {
+	app: App;
+	contents: Map<string, string>;
+}
+
+function createMockAppWithCache(initial: Record<string, string>): MockAppWithCache {
+	const contents = new Map(Object.entries(initial));
+	const app = {
+		vault: {
+			process: async (file: TFile, fn: (data: string) => string) => {
+				const data = contents.get(file.path);
+				if (data === undefined) {
+					throw new Error(`Unknown file: ${file.path}`);
+				}
+				const next = fn(data);
+				contents.set(file.path, next);
+				return next;
+			},
+			read: async (file: TFile) => {
+				const data = contents.get(file.path);
+				if (data === undefined) {
+					throw new Error(`Unknown file: ${file.path}`);
+				}
+				return data;
+			},
+			create: async (path: string, data: string) => {
+				contents.set(path, data);
+				return { path } as TFile;
+			},
+			getAbstractFileByPath: (path: string) =>
+				contents.has(path) ? ({ path } as TFile) : null,
+		},
+		metadataCache: {
+			getFirstLinkpathDest: (link: string) => {
+				const hashIndex = link.indexOf('#');
+				const target = (hashIndex >= 0 ? link.slice(0, hashIndex) : link).trim();
+				for (const path of contents.keys()) {
+					const basename = path.replace(/\.md$/, '');
+					if (basename === target || path === target) {
+						return { path } as TFile;
+					}
+				}
+				return null;
+			},
+		},
+	} as unknown as App;
+	return { app, contents };
+}
+
+const storyEntry = (overrides: Partial<StoryEntry> = {}): StoryEntry => ({
+	id: 'Board.md::0',
+	targetPath: 'S1.md',
+	displayText: 'S1',
+	title: 'Story 1',
+	isBroken: false,
+	bodyLineIndex: 2,
+	attributes: {
+		activity: null,
+		task: null,
+		epic: { text: 'Epic', linkPath: 'Epic.md' },
+		release: { text: 'R1', linkPath: 'R1.md' },
+	},
+	...overrides,
+});
+
+const boardWithTwoStories = (): string =>
+	[
+		'---',
+		'usm-board: true',
+		'---',
+		'- [[Epic]]',
+		'- [[R1]]',
+		'- [[S1]]',
+		'- [[S2]]',
+		'',
+	].join('\n');
+
+describe('moveStoryInBoard (T012)', () => {
+	it('reorders the story within the same cell (body order) and leaves frontmatter untouched', async () => {
+		const { app, contents } = createMockAppWithCache({
+			'Board.md': boardWithTwoStories(),
+			'S1.md': '---\nstory: Story 1\nepic: "[[Epic]]"\nrelease: "[[R1]]"\n---\n',
+			'S2.md': '---\nstory: Story 2\nepic: "[[Epic]]"\nrelease: "[[R1]]"\n---\n',
+		});
+		const plan = {
+			remaining: [storyEntry({ id: 'Board.md::1', targetPath: 'S2.md', title: 'Story 2', bodyLineIndex: 5, displayText: 'S2', attributes: { activity: null, task: null, epic: { text: 'Epic', linkPath: 'Epic.md' }, release: { text: 'R1', linkPath: 'R1.md' } } })],
+			insertAt: 1,
+			epicLink: '[[Epic]]',
+			releaseLink: '[[R1]]',
+			taskLink: null,
+			activityLink: null,
+		} satisfies StoryMovePlan;
+		const entry = storyEntry();
+		await moveStoryInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, entry, plan);
+		// S1 was at body line 4 ("- [[S1]]") and moved after S2.
+		const after = contents.get('Board.md')!;
+		const s1Index = after.indexOf('- [[S1]]');
+		const s2Index = after.indexOf('- [[S2]]');
+		expect(s2Index).toBeLessThan(s1Index);
+		// Story frontmatter is unchanged.
+		expect(contents.get('S1.md')).toContain('story: Story 1');
+		expect(contents.get('S1.md')).toContain('epic: "[[Epic]]"');
+	});
+
+	it('rewrites epic/release slots when the story moves across cells', async () => {
+		const { app, contents } = createMockAppWithCache({
+			'Board.md': boardWithTwoStories(),
+			'S1.md': '---\nstory: Story 1\nepic: "[[Epic]]"\nrelease: "[[R1]]"\n---\n',
+			'S2.md': '---\nstory: Story 2\nepic: "[[Epic2]]"\nrelease: "[[R1]]"\n---\n',
+			'Epic2.md': '---\nusm-object: epic\ntitle: Epic2\n---\n',
+		});
+		const plan = {
+			remaining: [],
+			insertAt: 0,
+			epicLink: '[[Epic2]]',
+			releaseLink: '[[R1]]',
+			taskLink: null,
+			activityLink: null,
+		} satisfies StoryMovePlan;
+		const entry = storyEntry();
+		await moveStoryInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, entry, plan);
+		const after = contents.get('S1.md')!;
+		expect(after).toContain('epic: "[[Epic2]]"');
+		expect(after).toContain('release: "[[R1]]"');
+		expect(after).toContain('story: Story 1');
+	});
+
+	it('removes epic/release slots when the story lands in the unassigned column/row', async () => {
+		const { app, contents } = createMockAppWithCache({
+			'Board.md': boardWithTwoStories(),
+			'S1.md': '---\nstory: Story 1\nepic: "[[Epic]]"\nrelease: "[[R1]]"\n---\n',
+		});
+		const plan = {
+			remaining: [],
+			insertAt: 0,
+			epicLink: null,
+			releaseLink: null,
+			taskLink: null,
+			activityLink: null,
+		} satisfies StoryMovePlan;
+		const entry = storyEntry();
+		await moveStoryInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, entry, plan);
+		const after = contents.get('S1.md')!;
+		expect(after).not.toContain('epic:');
+		expect(after).not.toContain('release:');
+		expect(after).toContain('story: Story 1');
+	});
+
+	it('rewrites stored task/activity only when present (absent stays absent)', async () => {
+		const { app, contents } = createMockAppWithCache({
+			'Board.md': boardWithTwoStories(),
+			'S1.md': '---\nstory: Story 1\nepic: "[[Epic]]"\nrelease: "[[R1]]"\ntask: "[[OldTask]]"\n---\n',
+		});
+		const plan = {
+			remaining: [],
+			insertAt: 0,
+			epicLink: '[[Epic]]',
+			releaseLink: '[[R1]]',
+			taskLink: '[[NewTask]]',
+			activityLink: null,
+		} satisfies StoryMovePlan;
+		const entry = storyEntry({
+			attributes: {
+				activity: null,
+				task: { text: 'OldTask', linkPath: 'OldTask.md' },
+				epic: { text: 'Epic', linkPath: 'Epic.md' },
+				release: { text: 'R1', linkPath: 'R1.md' },
+			},
+		});
+		await moveStoryInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, entry, plan);
+		const after = contents.get('S1.md')!;
+		expect(after).toContain('task: "[[NewTask]]"');
+		expect(after).not.toContain('activity:');
+	});
+
+	it('refuses to write when the line no longer matches the entry (defensive guard)', async () => {
+		const { app, contents } = createMockAppWithCache({
+			'Board.md': boardWithTwoStories(),
+		});
+		const plan: StoryMovePlan = {
+			remaining: [],
+			insertAt: 0,
+			epicLink: '[[Epic]]',
+			releaseLink: '[[R1]]',
+			taskLink: null,
+			activityLink: null,
+		};
+		// bodyLineIndex points at the "# Tail"/empty line instead of the story line.
+		const entry = storyEntry({ bodyLineIndex: 7 });
+		await expect(
+			moveStoryInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, entry, plan),
+		).rejects.toThrow(/story line/i);
+		expect(contents.get('Board.md')).toBe(boardWithTwoStories());
+	});
+});
+
+// --- moveEpicInBoard (T013) ─────────────────────────────────────────────
+
+import { moveEpicInBoard, type EpicMovePlan } from '../../src/obsidian/board-file-writer';
+import type { HierarchyNoteEntry } from '../../src/domain/types';
+
+interface MockAppWithHierarchy {
+	app: App;
+	contents: Map<string, string>;
+}
+
+function createMockAppWithHierarchy(initial: Record<string, string>): MockAppWithHierarchy {
+	const contents = new Map(Object.entries(initial));
+	const app = {
+		vault: {
+			process: async (file: TFile, fn: (data: string) => string) => {
+				const data = contents.get(file.path);
+				if (data === undefined) {
+					throw new Error(`Unknown file: ${file.path}`);
+				}
+				const next = fn(data);
+				contents.set(file.path, next);
+				return next;
+			},
+			read: async (file: TFile) => {
+				const data = contents.get(file.path);
+				if (data === undefined) {
+					throw new Error(`Unknown file: ${file.path}`);
+				}
+				return data;
+			},
+			getAbstractFileByPath: (path: string) =>
+				contents.has(path) ? ({ path } as TFile) : null,
+		},
+		metadataCache: {
+			getFirstLinkpathDest: (link: string) => {
+				const hashIndex = link.indexOf('#');
+				const target = (hashIndex >= 0 ? link.slice(0, hashIndex) : link).trim();
+				for (const path of contents.keys()) {
+					const basename = path.replace(/\.md$/, '');
+					if (basename === target || path === target) {
+						return { path } as TFile;
+					}
+				}
+				return null;
+			},
+			getFileCache: (file: TFile) => {
+				const data = contents.get(file.path);
+				if (data === undefined) {
+					return null;
+				}
+				const frontmatterMatch = data.match(/^---\n([\s\S]*?)\n---/);
+				if (frontmatterMatch === null) {
+					return null;
+				}
+				const frontmatter: Record<string, unknown> = {};
+				for (const line of (frontmatterMatch[1] ?? '').split('\n')) {
+					const colon = line.indexOf(':');
+					if (colon === -1) continue;
+					const key = line.slice(0, colon).trim();
+					const value = line.slice(colon + 1).trim().replace(/^"|"$/g, '');
+					frontmatter[key] = value;
+				}
+				return { frontmatter };
+			},
+		},
+	} as unknown as App;
+	return { app, contents };
+}
+
+const epicEntry = (overrides: Partial<HierarchyNoteEntry> = {}): HierarchyNoteEntry => ({
+	kind: 'epic',
+	targetPath: 'E1.md',
+	title: 'E1',
+	key: 'e1',
+	parentPath: 'Task1.md',
+	bodyLineIndex: 1,
+	...overrides,
+});
+
+const childStoryEntry = (overrides: Partial<StoryEntry> = {}): StoryEntry => ({
+	id: 'Board.md::4',
+	targetPath: 'S1.md',
+	displayText: 'S1',
+	title: 'Story 1',
+	isBroken: false,
+	bodyLineIndex: 6,
+	attributes: {
+		activity: null,
+		task: null,
+		epic: { text: 'E1', linkPath: 'E1.md' },
+		release: null,
+	},
+	...overrides,
+});
+
+const epicBody = (): string =>
+	[
+		'---',
+		'usm-board: true',
+		'---',
+		'- [[Task1]]',
+		'- [[E1]]',
+		'- [[Task2]]',
+		'- [[E2]]',
+		'- [[S1]]',
+		'',
+	].join('\n');
+
+describe('moveEpicInBoard (T013)', () => {
+	it('moves the epic line within a task (no relation writes)', async () => {
+		const { app, contents } = createMockAppWithHierarchy({
+			'Board.md': [
+				'---',
+				'usm-board: true',
+				'---',
+				'- [[Task1]]',
+				'- [[E1]]',
+				'- [[E2]]',
+				'- [[S1]]',
+				'',
+			].join('\n'),
+			'E1.md': '---\nusm-object: epic\ntitle: E1\ntask: "[[Task1]]"\n---\n',
+			'E2.md': '---\nusm-object: epic\ntitle: E2\ntask: "[[Task1]]"\n---\n',
+			'Task1.md': '---\nusm-object: task\ntitle: Task1\n---\n',
+			'S1.md': '---\nstory: Story 1\nepic: "[[E1]]"\n---\n',
+		});
+		const plan: EpicMovePlan = {
+			source: epicEntry(),
+			targetTaskPath: 'Task1.md',
+			insertAt: 1,
+			newTaskLink: null,
+			newChildTaskLink: null,
+			newChildActivityLink: null,
+			children: [],
+		};
+		await moveEpicInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, plan);
+		const after = contents.get('Board.md')!;
+		const e1Index = after.indexOf('- [[E1]]');
+		const e2Index = after.indexOf('- [[E2]]');
+		expect(e2Index).toBeLessThan(e1Index);
+		// The epic note is untouched: no cross-parent write.
+		expect(contents.get('E1.md')).toContain('task: "[[Task1]]"');
+	});
+
+	it('cross-parent move rewrites the epic task and child stories relations', async () => {
+		const { app, contents } = createMockAppWithHierarchy({
+			'Board.md': epicBody(),
+			'E1.md': '---\nusm-object: epic\ntitle: E1\ntask: "[[Task1]]"\n---\n',
+			'E2.md': '---\nusm-object: epic\ntitle: E2\ntask: "[[Task2]]"\n---\n',
+			'Task1.md': '---\nusm-object: task\ntitle: Task1\n---\n',
+			'Task2.md': '---\nusm-object: task\ntitle: Task2\n---\n',
+			'S1.md': '---\nstory: Story 1\nepic: "[[E1]]"\ntask: "[[Task1]]"\nactivity: "[[Activity1]]"\n---\n',
+		});
+		const plan: EpicMovePlan = {
+			source: epicEntry(),
+			targetTaskPath: 'Task2.md',
+			insertAt: 0,
+			newTaskLink: '[[Task2]]',
+			newChildTaskLink: '[[Task2]]',
+			newChildActivityLink: '[[Activity2]]',
+			children: [childStoryEntry()],
+		};
+		await moveEpicInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, plan);
+		const after = contents.get('Board.md')!;
+		const e2Index = after.indexOf('- [[E2]]');
+		const e1Index = after.indexOf('- [[E1]]');
+		expect(e1Index).toBeLessThan(e2Index);
+		// The epic's own task slot is updated.
+		expect(contents.get('E1.md')).toContain('task: "[[Task2]]"');
+		// The child story keeps its epic relation; stored task/activity rewritten.
+		const child = contents.get('S1.md')!;
+		expect(child).toContain('epic: "[[E1]]"');
+		expect(child).toContain('task: "[[Task2]]"');
+		expect(child).toContain('activity: "[[Activity2]]"');
+	});
+
+	it('leaves absent child storage slots absent (never fabricates them)', async () => {
+		const { app, contents } = createMockAppWithHierarchy({
+			'Board.md': epicBody(),
+			'E1.md': '---\nusm-object: epic\ntitle: E1\ntask: "[[Task1]]"\n---\n',
+			'E2.md': '---\nusm-object: epic\ntitle: E2\ntask: "[[Task2]]"\n---\n',
+			'S1.md': '---\nstory: Story 1\nepic: "[[E1]]"\n---\n',
+		});
+		const plan: EpicMovePlan = {
+			source: epicEntry(),
+			targetTaskPath: 'Task2.md',
+			insertAt: 1,
+			newTaskLink: '[[Task2]]',
+			newChildTaskLink: '[[Task2]]',
+			newChildActivityLink: '[[Activity2]]',
+			children: [
+				childStoryEntry({
+					attributes: { activity: null, task: null, epic: { text: 'E1', linkPath: 'E1.md' }, release: null },
+				}),
+			],
+		};
+		await moveEpicInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, plan);
+		const child = contents.get('S1.md')!;
+		expect(child).not.toContain('task:');
+		expect(child).not.toContain('activity:');
+		expect(child).toContain('epic: "[[E1]]"');
+	});
+
+	it('refuses to write when the epic line no longer matches (defensive guard)', async () => {
+		const { app, contents } = createMockAppWithHierarchy({
+			'Board.md': epicBody(),
+			'E1.md': '---\nusm-object: epic\ntitle: E1\ntask: "[[Task1]]"\n---\n',
+		});
+		const plan: EpicMovePlan = {
+			source: epicEntry({ bodyLineIndex: 9 }), // points at a nonexistent line
+			targetTaskPath: 'Task1.md',
+			insertAt: 0,
+			newTaskLink: null,
+			newChildTaskLink: null,
+			newChildActivityLink: null,
+			children: [],
+		};
+		await expect(
+			moveEpicInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, plan),
+		).rejects.toThrow(/epic line/i);
+		expect(contents.get('Board.md')).toBe(epicBody());
+	});
+});
+
+// --- moveTaskInBoard (T014) ─────────────────────────────────────────────
+
+import { moveTaskInBoard, type TaskMovePlan } from '../../src/obsidian/board-file-writer';
+
+const taskFixture = (): Record<string, string> => ({
+	'Board.md': [
+		'---',
+		'usm-board: true',
+		'---',
+		'- [[Activity1]]',
+		'- [[Task1]]',
+		'- [[E1]]',
+		'- [[E2]]',
+		'- [[Task2]]',
+		'- [[E3]]',
+		'- [[Activity2]]',
+		'- [[Task3]]',
+		'- [[S1]]',
+		'',
+	].join('\n'),
+	'Activity1.md': '---\nusm-object: activity\ntitle: Activity1\n---\n',
+	'Activity2.md': '---\nusm-object: activity\ntitle: Activity2\n---\n',
+	'Task1.md': '---\nusm-object: task\ntitle: Task1\nactivity: "[[Activity1]]"\n---\n',
+	'Task2.md': '---\nusm-object: task\ntitle: Task2\nactivity: "[[Activity1]]"\n---\n',
+	'Task3.md': '---\nusm-object: task\ntitle: Task3\nactivity: "[[Activity2]]"\n---\n',
+	'E1.md': '---\nusm-object: epic\ntitle: E1\ntask: "[[Task1]]"\n---\n',
+	'E2.md': '---\nusm-object: epic\ntitle: E2\ntask: "[[Task1]]"\n---\n',
+	'E3.md': '---\nusm-object: epic\ntitle: E3\ntask: "[[Task2]]"\n---\n',
+	'S1.md': '---\nstory: Story 1\nepic: "[[E1]]"\nactivity: "[[Activity1]]"\n---\n',
+});
+
+const taskEntry = (overrides: Partial<HierarchyNoteEntry> = {}): HierarchyNoteEntry => ({
+	kind: 'task',
+	targetPath: 'Task1.md',
+	title: 'Task1',
+	key: 'task1',
+	parentPath: 'Activity1.md',
+	bodyLineIndex: 1,
+	...overrides,
+});
+
+describe('moveTaskInBoard (T014)', () => {
+	it('moves the task block within the same activity (no relation writes)', async () => {
+		const { app, contents } = createMockAppWithHierarchy(taskFixture());
+		const plan: TaskMovePlan = {
+			source: taskEntry(),
+			targetActivityPath: 'Activity1.md',
+			insertAt: 1,
+			newActivityLink: null,
+			newChildActivityLink: null,
+			children: [
+				childStoryEntry({
+					attributes: { activity: { text: 'Activity1', linkPath: 'Activity1.md' }, task: null, epic: { text: 'E1', linkPath: 'E1.md' }, release: null },
+				}),
+			],
+		};
+		await moveTaskInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, plan);
+		const after = contents.get('Board.md')!;
+		const e3Index = after.indexOf('- [[E3]]');
+		const e1Index = after.indexOf('- [[E1]]');
+		expect(e3Index).toBeGreaterThan(-1);
+		expect(e1Index).toBeGreaterThan(e3Index);
+		// The story line is left in place.
+		expect(after.indexOf('- [[S1]]')).toBeGreaterThan(e1Index);
+		// The task and the epic notes are untouched — no cross-parent write.
+		expect(contents.get('Task1.md')).toContain('activity: "[[Activity1]]"');
+		expect(contents.get('E1.md')).toContain('task: "[[Task1]]"');
+		expect(contents.get('S1.md')).toContain('activity: "[[Activity1]]"');
+	});
+
+	it('cross-activity move rewrites the task and child stories stored activity slots', async () => {
+		const { app, contents } = createMockAppWithHierarchy(taskFixture());
+		const plan: TaskMovePlan = {
+			source: taskEntry(),
+			targetActivityPath: 'Activity2.md',
+			insertAt: 1,
+			newActivityLink: '[[Activity2]]',
+			newChildActivityLink: '[[Activity2]]',
+			children: [
+				childStoryEntry({
+					attributes: { activity: { text: 'Activity1', linkPath: 'Activity1.md' }, task: null, epic: { text: 'E1', linkPath: 'E1.md' }, release: null },
+				}),
+			],
+		};
+		await moveTaskInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, plan);
+		const after = contents.get('Board.md')!;
+		// The block lands inside Activity2, after Task3.
+		expect(after.indexOf('- [[Activity2]]')).toBeLessThan(after.indexOf('- [[Task1]]'));
+		expect(after.indexOf('- [[Task3]]')).toBeLessThan(after.indexOf('- [[Task1]]'));
+		expect(after.indexOf('- [[Task1]]')).toBeLessThan(after.indexOf('- [[E1]]'));
+		// The source task's stored activity is rewritten.
+		expect(contents.get('Task1.md')).toContain('activity: "[[Activity2]]"');
+		// The child story's stored activity is rewritten; epic/task slots untouched.
+		const child = contents.get('S1.md')!;
+		expect(child).toContain('activity: "[[Activity2]]"');
+		expect(child).toContain('epic: "[[E1]]"');
+		expect(child).not.toContain('task:');
+		// The epic note is untouched (its task relation points at the same task).
+		expect(contents.get('E1.md')).toContain('task: "[[Task1]]"');
+	});
+
+	it('leaves absent child storage slots absent (never fabricates them)', async () => {
+		const { app, contents } = createMockAppWithHierarchy({
+			...taskFixture(),
+			'S1.md': '---\nstory: Story 1\nepic: "[[E1]]"\n---\n',
+		});
+		const plan: TaskMovePlan = {
+			source: taskEntry(),
+			targetActivityPath: 'Activity2.md',
+			insertAt: 1,
+			newActivityLink: '[[Activity2]]',
+			newChildActivityLink: '[[Activity2]]',
+			children: [
+				childStoryEntry({
+					attributes: { activity: null, task: null, epic: { text: 'E1', linkPath: 'E1.md' }, release: null },
+				}),
+			],
+		};
+		await moveTaskInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, plan);
+		const child = contents.get('S1.md')!;
+		expect(child).not.toContain('task:');
+		expect(child).not.toContain('activity:');
+		expect(child).toContain('epic: "[[E1]]"');
+	});
+
+	it('refuses to write when the task line no longer matches (defensive guard)', async () => {
+		const { app, contents } = createMockAppWithHierarchy(taskFixture());
+		const before = contents.get('Board.md')!;
+		const plan: TaskMovePlan = {
+			source: taskEntry({ bodyLineIndex: 99 }),
+			targetActivityPath: 'Activity2.md',
+			insertAt: 0,
+			newActivityLink: null,
+			newChildActivityLink: null,
+			children: [],
+		};
+		await expect(
+			moveTaskInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, plan),
+		).rejects.toThrow(/task line/i);
+		expect(contents.get('Board.md')).toBe(before);
+	});
+});
+
+// --- moveActivityInBoard (T015) ─────────────────────────────────────────
+
+import { moveActivityInBoard, type ActivityMovePlan } from '../../src/obsidian/board-file-writer';
+
+const activityFixture = (): Record<string, string> => ({
+	'Board.md': [
+		'---',
+		'usm-board: true',
+		'---',
+		'- [[Activity1]]',
+		'- [[Task1]]',
+		'- [[E1]]',
+		'- [[E2]]',
+		'- [[Activity2]]',
+		'- [[Task2]]',
+		'- [[E3]]',
+		'- [[S1]]',
+		'',
+	].join('\n'),
+	'Activity1.md': '---\nusm-object: activity\ntitle: Activity1\n---\n',
+	'Activity2.md': '---\nusm-object: activity\ntitle: Activity2\n---\n',
+	'Task1.md': '---\nusm-object: task\ntitle: Task1\nactivity: "[[Activity1]]"\n---\n',
+	'Task2.md': '---\nusm-object: task\ntitle: Task2\nactivity: "[[Activity2]]"\n---\n',
+	'E1.md': '---\nusm-object: epic\ntitle: E1\ntask: "[[Task1]]"\n---\n',
+	'E2.md': '---\nusm-object: epic\ntitle: E2\ntask: "[[Task1]]"\n---\n',
+	'E3.md': '---\nusm-object: epic\ntitle: E3\ntask: "[[Task2]]"\n---\n',
+	'S1.md': '---\nstory: Story 1\nepic: "[[E1]]"\n---\n',
+});
+
+const activityEntry = (overrides: Partial<HierarchyNoteEntry> = {}): HierarchyNoteEntry => ({
+	kind: 'activity',
+	targetPath: 'Activity1.md',
+	title: 'Activity1',
+	key: 'activity1',
+	parentPath: null,
+	bodyLineIndex: 0,
+	...overrides,
+});
+
+describe('moveActivityInBoard (T015)', () => {
+	it('moves the activity block after another activity (no relation writes)', async () => {
+		const { app, contents } = createMockAppWithHierarchy(activityFixture());
+		const plan: ActivityMovePlan = {
+			source: activityEntry(),
+			insertAt: 1,
+		};
+		await moveActivityInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, plan);
+		const after = contents.get('Board.md')!;
+		expect(after.indexOf('- [[Activity2]]')).toBeLessThan(after.indexOf('- [[Activity1]]'));
+		expect(after.indexOf('- [[Task2]]')).toBeLessThan(after.indexOf('- [[Task1]]'));
+		expect(after.indexOf('- [[E3]]')).toBeLessThan(after.indexOf('- [[E1]]'));
+		// The story line is left in place.
+		expect(after.indexOf('- [[S1]]')).toBeGreaterThan(after.indexOf('- [[E2]]'));
+		// No activities carry relations — every note is untouched.
+		expect(contents.get('Task1.md')).toContain('activity: "[[Activity1]]"');
+		expect(contents.get('S1.md')).toContain('epic: "[[E1]]"');
+	});
+
+	it('moves the activity block before an earlier activity', async () => {
+		const { app, contents } = createMockAppWithHierarchy(activityFixture());
+		const plan: ActivityMovePlan = {
+			source: activityEntry({ targetPath: 'Activity2.md', title: 'Activity2', key: 'activity2', bodyLineIndex: 4 }),
+			insertAt: 0,
+		};
+		await moveActivityInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, plan);
+		const after = contents.get('Board.md')!;
+		expect(after.indexOf('- [[Activity2]]')).toBeLessThan(after.indexOf('- [[Activity1]]'));
+		expect(after.indexOf('- [[Task2]]')).toBeLessThan(after.indexOf('- [[Task1]]'));
+		expect(after.indexOf('- [[E3]]')).toBeLessThan(after.indexOf('- [[E1]]'));
+	});
+
+	it('refuses to write when the activity line no longer matches (defensive guard)', async () => {
+		const { app, contents } = createMockAppWithHierarchy(activityFixture());
+		const before = contents.get('Board.md')!;
+		const plan: ActivityMovePlan = {
+			source: activityEntry({ bodyLineIndex: 99 }),
+			insertAt: 1,
+		};
+		await expect(
+			moveActivityInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, plan),
+		).rejects.toThrow(/activity line/i);
+		expect(contents.get('Board.md')).toBe(before);
+	});
+});

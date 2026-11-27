@@ -76,6 +76,7 @@ function buildHierarchy(): HierarchyNoteEntry[] {
 			title,
 			key: normalizeKey(title),
 			parentPath: null,
+			bodyLineIndex: 0,
 		});
 	}
 	for (let a = 0; a < ACTIVITY_COUNT; a++) {
@@ -86,6 +87,7 @@ function buildHierarchy(): HierarchyNoteEntry[] {
 			title: activityTitle,
 			key: normalizeKey(activityTitle),
 			parentPath: null,
+			bodyLineIndex: 0,
 		});
 		for (let t = 0; t < TASKS_PER_ACTIVITY; t++) {
 			const taskTitle = `Task ${a}-${t}`;
@@ -95,6 +97,7 @@ function buildHierarchy(): HierarchyNoteEntry[] {
 				title: taskTitle,
 				key: normalizeKey(taskTitle),
 				parentPath: `Activity${a}.md`,
+					bodyLineIndex: 0,
 			});
 			for (let e = 0; e < EPICS_PER_TASK; e++) {
 				const epicTitle = `Epic ${a}-${t}-${e}`;
@@ -104,6 +107,7 @@ function buildHierarchy(): HierarchyNoteEntry[] {
 					title: epicTitle,
 					key: normalizeKey(epicTitle),
 					parentPath: `Task${a}-${t}.md`,
+						bodyLineIndex: 0,
 				});
 			}
 		}
@@ -140,6 +144,7 @@ function buildEntries(): StoryEntry[] {
 			},
 			title: `Story ${i}`,
 			isBroken: false,
+			bodyLineIndex: i,
 		});
 	}
 	return entries;

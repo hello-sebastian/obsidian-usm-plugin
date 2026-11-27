@@ -107,6 +107,12 @@ export interface StoryEntry {
 	title: string;
 	/** `true` when the wikilink resolves to no note. */
 	isBroken: boolean;
+	/**
+	 * Line index of the wikilink inside the board file body (0-based).
+	 * Captured by the parser at build time; the writer re-verifies the
+	 * line still matches the entry before mutating (defensive).
+	 */
+	bodyLineIndex: number;
 }
 
 /**
@@ -125,6 +131,12 @@ export interface HierarchyNoteEntry {
 	key: string;
 	/** Resolved path of the parent note, or `null` for top-level/unknown. */
 	parentPath: string | null;
+	/**
+	 * Line index of the wikilink inside the board file body (0-based).
+	 * Captured by the parser at build time; the writer re-verifies the
+	 * line still matches the entry before mutating (defensive).
+	 */
+	bodyLineIndex: number;
 }
 
 /** One entry of the derived board link list (data-model.md E-07). */

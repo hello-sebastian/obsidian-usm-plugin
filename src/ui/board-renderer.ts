@@ -49,19 +49,120 @@ import type { GridModel, StoryEntry } from '../domain/types';
 import { UNASSIGNED, cellKey, normalizeKey } from '../domain/types';
 import { t } from './en';
 import { createStoryCard } from './story-card';
+import { startDrag, type DragMoveInfo, type SlotHighlight, type SlotHighlightKind } from './drag-drop';
+
+/** The four header levels that can carry a wikilink value (FR-007). */
+type HeaderLevel = 'activity' | 'task' | 'epic' | 'release';
 
 /**
- * One leaf column of the grid: a single Epic under a Task under an
- * Activity, with the normalized keys used to look up `GridModel.cells`.
+ * Slot reported for a story drag (T012). Carries the engine-visible
+ * highlight geometry plus the target cell key and the insertion boundary
+ * (0..n, pre-drop display order of the target cell, including the dragged
+ * story when it lives in that cell).
  */
-interface EpicColumn {
+export interface StorySlot {
+	kind: SlotHighlightKind;
+	orientation: 'horizontal';
+	rect: DOMRect;
+	edge: 'top';
+	cellKey: string;
+	boundary: number;
+}
+
+/** Called by the renderer on a story-drop (T012). */
+export type StoryDropCallback = (
+	entry: StoryEntry,
+	sourceCellKey: string,
+	targetCellKey: string,
+	boundary: number,
+) => void;
+
+/**
+ * One flattened leaf column of the grid: an epic under a task under an
+ * activity. The normalized keys are also how the renderer maps a header
+ * cell to this column (labels are unique per key within the model).
+ */
+export interface EpicColumnInfo {
 	activityKey: string;
 	taskKey: string;
 	epicKey: string;
 }
 
-/** The four header levels that can carry a wikilink value (FR-007). */
-type HeaderLevel = 'activity' | 'task' | 'epic' | 'release';
+/** Internal alias — the flattened column list (T013). */
+type EpicColumn = EpicColumnInfo;
+
+/**
+ * Slot reported for an epic drag (T013): a vertical 3px accent line
+ * between two leaf epic columns, plus the insertion boundary
+ * (0..n, pre-drop display order of the leaf columns, including the dragged
+ * epic) and the column the pointer is over.
+ */
+export interface EpicSlot extends SlotHighlight {
+	boundary: number;
+	targetColumn: EpicColumnInfo;
+}
+
+/** Called by the renderer on an epic-drop (T013). */
+export type EpicDropCallback = (
+	sourcePath: string,
+	sourceBoundary: number,
+	targetBoundary: number,
+	targetColumn: EpicColumnInfo,
+) => void;
+
+/**
+ * One flattened task header cell of the grid: a task under an activity.
+ */
+export interface TaskInfo {
+	activityKey: string;
+	taskKey: string;
+}
+
+/**
+ * Slot reported for a task drag (T014): a vertical 3px accent line at the
+ * left or right edge of the task's header cell, plus the insertion boundary
+ * (0..n, pre-drop display order of the flattened task cells, including the
+ * dragged task) and the activity the pointer is over.
+ */
+export interface TaskSlot extends SlotHighlight {
+	boundary: number;
+	targetActivityKey: string;
+	targetTaskKey: string;
+}
+
+/** Called by the renderer on a task-drop (T014). */
+export type TaskDropCallback = (
+	sourcePath: string,
+	sourceBoundary: number,
+	targetBoundary: number,
+	targetColumn: TaskInfo,
+) => void;
+
+/**
+ * One flattened activity header cell of the grid.
+ */
+export interface ActivityInfo {
+	activityKey: string;
+}
+
+/**
+ * Slot reported for an activity drag (T015): a vertical 3px accent line at
+ * the left or right edge of the activity's header cell, plus the insertion
+ * boundary (0..n, pre-drop display order of the flattened activity cells,
+ * including the dragged activity).
+ */
+export interface ActivitySlot extends SlotHighlight {
+	boundary: number;
+	targetActivityKey: string;
+}
+
+/** Called by the renderer on an activity-drop (T015). */
+export type ActivityDropCallback = (
+	sourcePath: string,
+	sourceBoundary: number,
+	targetBoundary: number,
+	targetColumn: ActivityInfo,
+) => void;
 
 /**
  * Renders a {@link GridModel} into a scroll container as a section-based
@@ -73,19 +174,190 @@ export class BoardRenderer {
 	/** Opens a note by its resolved path (provided by the view, FR-007). */
 	private readonly openLink: (linkPath: string) => void;
 
+	/** Called when a story is dropped into a target cell (T012). */
+	private readonly onStoryDrop: StoryDropCallback | undefined;
+
+	/** Called when an epic is dropped into a target position (T013). */
+	private readonly onEpicDrop: EpicDropCallback | undefined;
+
+	/** Called when a task is dropped into a target position (T014). */
+	private readonly onTaskDrop: TaskDropCallback | undefined;
+
+	/** Called when an activity is dropped into a target position (T015). */
+	private readonly onActivityDrop: ActivityDropCallback | undefined;
+
+	/** Flattened leaf columns of the last render (T013); set by `render`. */
+	private renderedColumns: EpicColumnInfo[] = [];
+
+	/**
+	 * Per-render registry of rendered cards → {entry, sourceCellKey}.
+	 * Keeps the per-card drag wiring closure-free (the renderer is rebuilt
+	 * on every update, so the map is rebuilt too).
+	 */
+	private readonly cardOps = new Map<
+		HTMLElement,
+		{ entry: StoryEntry; sourceCellKey: string }
+	>();
+
+	/**
+	 * Per-render registry of draggable epic headers → {targetPath,
+	 * sourceBoundary}. Keeps the per-header drag wiring closure-free.
+	 */
+	private readonly epicCellOps = new Map<
+		HTMLElement,
+		{ targetPath: string; sourceBoundary: number }
+	>();
+
+	/** Stable drag-move handler shared by every card (T012). */
+	private readonly onDragMove = (info: DragMoveInfo) => {
+		return computeStorySlot(this.containerEl, info.x, info.y);
+	};
+
+	/** Stable drag-end handler shared by every card (T012). */
+	private readonly onDragEnd = (info: DragMoveInfo) => {
+		const op = this.cardOps.get(info.sourceEl);
+		if (op === undefined) {
+			return;
+		}
+		const slot = computeStorySlot(this.containerEl, info.x, info.y);
+		if (slot !== null) {
+			this.onStoryDrop?.(op.entry, op.sourceCellKey, slot.cellKey, slot.boundary);
+		}
+	};
+
+	/** Stable drag config handed to every card (T012). */
+	private readonly cardDrag = {
+		onDragMove: this.onDragMove,
+		onDragEnd: this.onDragEnd,
+	};
+
+	/** Stable drag-move handler shared by every epic header (T013). */
+	private readonly onEpicDragMove = (info: DragMoveInfo) => {
+		return computeEpicSlot(this.containerEl, info.x, info.y, this.renderedColumns);
+	};
+
+	/** Stable drag-end handler shared by every epic header (T013). */
+	private readonly onEpicDragEnd = (info: DragMoveInfo) => {
+		const op = this.epicCellOps.get(info.sourceEl);
+		if (op === undefined) {
+			return;
+		}
+		const slot = computeEpicSlot(this.containerEl, info.x, info.y, this.renderedColumns);
+		if (slot !== null) {
+			this.onEpicDrop?.(op.targetPath, op.sourceBoundary, slot.boundary, slot.targetColumn);
+		}
+	};
+
+	/** Stable drag config handed to every epic header (T013). */
+	private readonly epicDrag = {
+		onDragMove: this.onEpicDragMove,
+		onDragEnd: this.onEpicDragEnd,
+	};
+
+	/** Flattened header cells of the last render (T014); set by `render`. */
+	private renderedTasks: TaskInfo[] = [];
+
+	/**
+	 * Per-render registry of draggable task headers → {targetPath,
+	 * sourceBoundary}. Keeps the per-header drag wiring closure-free.
+	 */
+	private readonly taskCellOps = new Map<
+		HTMLElement,
+		{ targetPath: string; sourceBoundary: number }
+	>();
+
+	/** Stable drag-move handler shared by every task header (T014). */
+	private readonly onTaskDragMove = (info: DragMoveInfo) => {
+		return computeTaskSlot(this.containerEl, info.x, info.y, this.renderedTasks);
+	};
+
+	/** Stable drag-end handler shared by every task header (T014). */
+	private readonly onTaskDragEnd = (info: DragMoveInfo) => {
+		const op = this.taskCellOps.get(info.sourceEl);
+		if (op === undefined) {
+			return;
+		}
+		const slot = computeTaskSlot(this.containerEl, info.x, info.y, this.renderedTasks);
+		if (slot !== null) {
+			this.onTaskDrop?.(op.targetPath, op.sourceBoundary, slot.boundary, {
+				activityKey: slot.targetActivityKey,
+				taskKey: slot.targetTaskKey,
+			});
+		}
+	};
+
+	/** Stable drag config handed to every task header (T014). */
+	private readonly taskDrag = {
+		onDragMove: this.onTaskDragMove,
+		onDragEnd: this.onTaskDragEnd,
+	};
+
+	/** Flattened header cells of the last render (T015); set by `render`. */
+	private renderedActivities: ActivityInfo[] = [];
+
+	/**
+	 * Per-render registry of draggable activity headers → {targetPath,
+	 * sourceBoundary}. Keeps the per-header drag wiring closure-free.
+	 */
+	private readonly activityCellOps = new Map<
+		HTMLElement,
+		{ targetPath: string; sourceBoundary: number }
+	>();
+
+	/** Stable drag-move handler shared by every activity header (T015). */
+	private readonly onActivityDragMove = (info: DragMoveInfo) => {
+		return computeActivitySlot(this.containerEl, info.x, info.y, this.renderedActivities);
+	};
+
+	/** Stable drag-end handler shared by every activity header (T015). */
+	private readonly onActivityDragEnd = (info: DragMoveInfo) => {
+		const op = this.activityCellOps.get(info.sourceEl);
+		if (op === undefined) {
+			return;
+		}
+		const slot = computeActivitySlot(this.containerEl, info.x, info.y, this.renderedActivities);
+		if (slot !== null) {
+			this.onActivityDrop?.(op.targetPath, op.sourceBoundary, slot.boundary, {
+				activityKey: slot.targetActivityKey,
+			});
+		}
+	};
+
+	/** Stable drag config handed to every activity header (T015). */
+	private readonly activityDrag = {
+		onDragMove: this.onActivityDragMove,
+		onDragEnd: this.onActivityDragEnd,
+	};
+
 	/**
 	 * @param containerEl The map scroll container (`.usm-board-map`),
 	 *   which already has `overflow: auto` on both axes (research R-04).
 	 * @param openLink Callback that opens a note by its resolved path. Used
 	 *   to make wikilink attribute headers clickable (FR-007). When omitted,
 	 *   wikilink headers still render but are inert (no-op on activation).
+	 * @param onStoryDrop Callback for story-drop (T012). When omitted, story
+	 *   cards still render but are not draggable.
+	 * @param onEpicDrop Callback for epic-drop (T013). When omitted, epic
+	 *   headers still render but are not draggable.
+	 * @param onTaskDrop Callback for task-drop (T014). When omitted, task
+	 *   headers still render but are not draggable.
+	 * @param onActivityDrop Callback for activity-drop (T015). When omitted,
+	 *   activity headers still render but are not draggable.
 	 */
 	constructor(
 		containerEl: HTMLElement,
 		openLink?: (linkPath: string) => void,
+		onStoryDrop?: StoryDropCallback,
+		onEpicDrop?: EpicDropCallback,
+		onTaskDrop?: TaskDropCallback,
+		onActivityDrop?: ActivityDropCallback,
 	) {
 		this.containerEl = containerEl;
 		this.openLink = openLink ?? (() => {});
+		this.onStoryDrop = onStoryDrop;
+		this.onEpicDrop = onEpicDrop;
+		this.onTaskDrop = onTaskDrop;
+		this.onActivityDrop = onActivityDrop;
 	}
 
 	/**
@@ -100,6 +372,18 @@ export class BoardRenderer {
 		}
 		const board = this.containerEl.createDiv({ cls: 'usm-board' });
 		const epicColumns = this.flattenEpicColumns(model);
+		this.renderedColumns = epicColumns;
+		const taskList: TaskInfo[] = [];
+		const activityList: ActivityInfo[] = [];
+		for (const activity of model.activities) {
+			const activityKey = normalizeKey(activity.activity);
+			activityList.push({ activityKey });
+			for (const task of activity.tasks) {
+				taskList.push({ activityKey, taskKey: normalizeKey(task.task) });
+			}
+		}
+		this.renderedTasks = taskList;
+		this.renderedActivities = activityList;
 		// The shared grid template (R-18): every grid (the header block and
 		// all section grids) uses the identical column template so columns
 		// align across the header and all sections by construction. The
@@ -129,6 +413,7 @@ export class BoardRenderer {
 		const activityRow = header.createDiv({
 			cls: 'usm-header-row--activity',
 		});
+		let activityIndex = 0;
 		for (const activity of model.activities) {
 			const span = activity.tasks.reduce(
 				(sum, task) => sum + task.epics.length,
@@ -139,11 +424,14 @@ export class BoardRenderer {
 			});
 			cell.setCssProps({ '--usm-col': `span ${span}`, '--usm-row': '1' });
 			this.renderHeaderContent(cell, 'activity', activity.activity, model);
+			this.wireActivityDrag(cell, activity.activity, activityIndex, model);
+			activityIndex += 1;
 			this.addReservedSlots(cell);
 		}
 
 		// Row 2: Task cells span their Epic children's columns.
 		const taskRow = header.createDiv({ cls: 'usm-header-row--task' });
+		let taskIndex = 0;
 		for (const activity of model.activities) {
 			for (const task of activity.tasks) {
 				const cell = taskRow.createDiv({ cls: 'usm-header-cell--task' });
@@ -152,18 +440,23 @@ export class BoardRenderer {
 					'--usm-row': '2',
 				});
 				this.renderHeaderContent(cell, 'task', task.task, model);
+				this.wireTaskDrag(cell, task.task, taskIndex, model);
+				taskIndex += 1;
 				this.addReservedSlots(cell);
 			}
 		}
 
 		// Row 3: Epic cells are leaf columns (one column each).
 		const epicRow = header.createDiv({ cls: 'usm-header-row--epic' });
+		let epicIndex = 0;
 		for (const activity of model.activities) {
 			for (const task of activity.tasks) {
 				for (const epic of task.epics) {
 					const cell = epicRow.createDiv({ cls: 'usm-header-cell--epic' });
 					cell.setCssProps({ '--usm-col': 'span 1', '--usm-row': '3' });
 					this.renderHeaderContent(cell, 'epic', epic, model);
+					this.wireEpicDrag(cell, epic, epicIndex, model);
+					epicIndex += 1;
 					this.addReservedSlots(cell);
 				}
 			}
@@ -210,10 +503,11 @@ export class BoardRenderer {
 					epicColumn.epicKey,
 					releaseKey,
 				);
+				column.setAttribute('data-usm-cell-key', key);
 				const entries = model.cells.get(key);
 				if (entries !== undefined) {
 					for (const entry of entries) {
-						this.renderCard(cards, entry);
+						this.renderCard(cards, entry, key);
 					}
 				}
 			});
@@ -340,15 +634,113 @@ export class BoardRenderer {
 	}
 
 	/**
-	 * Render a story card via the `story-card.ts` component (T015, T016):
-	 * clamped title, Release badge, click-to-open, keyboard access
-	 * (FR-009, FR-010, FR-019). The card's open callback reuses the
-	 * renderer's `openLink` so cards and wikilink headers open notes the
-	 * same way.
+	 * Wire task drag & drop on a task header cell (T014). The cell is
+	 * draggable only when it resolves to a real note — the UNASSIGNED
+	 * sentinel and broken-chain ghost cells are inert, exactly like broken
+	 * story cards (FR-012).
 	 */
-	private renderCard(parent: HTMLElement, entry: StoryEntry): void {
-		createStoryCard(parent, entry, this.openLink);
+	private wireTaskDrag(
+		cell: HTMLElement,
+		label: string,
+		index: number,
+		model: GridModel,
+	): void {
+		if (this.onTaskDrop === undefined) {
+			return;
+		}
+		const key = normalizeKey(label);
+		const linkPath = model.headerLinks.get(`task:${key}`);
+		if (linkPath === undefined) {
+			return;
+		}
+		cell.addClass('usm-draggable');
+		this.taskCellOps.set(cell, { targetPath: linkPath, sourceBoundary: index });
+		startDrag({
+			sourceEl: cell,
+			onDragMove: this.onTaskDragMove,
+			onDragEnd: this.onTaskDragEnd,
+		});
 	}
+
+	/**
+	 * Wire activity drag & drop on an activity header cell (T015). The cell
+	 * is draggable only when it resolves to a real note — the UNASSIGNED
+	 * sentinel and broken-chain ghost cells are inert, exactly like broken
+	 * story cards (FR-012).
+	 */
+	private wireActivityDrag(
+		cell: HTMLElement,
+		label: string,
+		index: number,
+		model: GridModel,
+	): void {
+		if (this.onActivityDrop === undefined) {
+			return;
+		}
+		const key = normalizeKey(label);
+		const linkPath = model.headerLinks.get(`activity:${key}`);
+		if (linkPath === undefined) {
+			return;
+		}
+		cell.addClass('usm-draggable');
+		this.activityCellOps.set(cell, { targetPath: linkPath, sourceBoundary: index });
+		startDrag({
+			sourceEl: cell,
+			onDragMove: this.onActivityDragMove,
+			onDragEnd: this.onActivityDragEnd,
+		});
+	}
+
+	/**
+	 * Wire epic drag & drop on a leaf epic header cell (T013). The cell is
+	 * draggable only when it resolves to a real note — the UNASSIGNED
+	 * sentinel and broken-chain ghost cells are inert, exactly like broken
+	 * story cards (FR-012).
+	 */
+	private wireEpicDrag(
+		cell: HTMLElement,
+		label: string,
+		index: number,
+		model: GridModel,
+	): void {
+		if (this.onEpicDrop === undefined) {
+			return;
+		}
+		const key = normalizeKey(label);
+		const linkPath = model.headerLinks.get(`epic:${key}`);
+		if (linkPath === undefined) {
+			return;
+		}
+		cell.addClass('usm-draggable');
+		this.epicCellOps.set(cell, { targetPath: linkPath, sourceBoundary: index });
+		startDrag({
+			sourceEl: cell,
+			onDragMove: this.onEpicDragMove,
+			onDragEnd: this.onEpicDragEnd,
+		});
+	}
+
+	/**
+	 * Render a story card via the `story-card.ts` component (T015, T016,
+	 * T012): clamped title, Release badge, click-to-open, keyboard access
+	 * and drag & drop (wired via the drag engine — see `computeStorySlot`).
+	 * The card's open callback reuses the renderer's `openLink` so cards
+	 * and wikilink headers open notes the same way.
+	 */
+	private renderCard(
+		parent: HTMLElement,
+		entry: StoryEntry,
+		sourceCellKey: string,
+	): void {
+		// Cards are draggable only when a drop handler is provided — the perf
+		// harness renders without one (T034).
+		const drag = this.onStoryDrop === undefined ? undefined : this.cardDrag;
+		const card = createStoryCard(parent, entry, this.openLink, drag);
+		if (drag !== undefined) {
+			this.cardOps.set(card, { entry, sourceCellKey });
+		}
+	}
+
 
 	/**
 	 * Append the reserved DnD handle and add/remove button slot to `parent`
@@ -361,4 +753,252 @@ export class BoardRenderer {
 		parent.createDiv({ cls: 'usm-dnd-handle' });
 		parent.createDiv({ cls: 'usm-add-remove-slot' });
 	}
+}
+
+
+/**
+ * Compute the drop slot for a story drag (T012). The slot's `boundary`
+ * is the insertion index within the target cell's displayed cards
+ * (pre-drop display order, including the dragged story when it lives
+ * in that cell). Returns `null` when the pointer is over no cell.
+ * Broken cards are excluded by the card wiring, so no special case here.
+ */
+export function computeStorySlot(
+	containerEl: HTMLElement,
+	x: number,
+	y: number,
+): StorySlot | null {
+	const columns = containerEl.querySelectorAll('.usm-epic-column');
+	for (const column of Array.from(columns)) {
+		const colRect = column.getBoundingClientRect();
+		if (
+			x < colRect.left ||
+			x > colRect.right ||
+			y < colRect.top ||
+			y > colRect.bottom
+		) {
+			continue;
+		}
+		const cellKey = (column as HTMLElement).getAttribute('data-usm-cell-key');
+		if (cellKey === null) {
+			continue;
+		}
+		const cards = Array.from(column.querySelectorAll('.usm-story-card'));
+		let boundary = cards.length;
+		let top = colRect.top;
+		for (let i = 0; i < cards.length; i += 1) {
+			const cardRect = cards[i]?.getBoundingClientRect();
+			if (cardRect === undefined) {
+				continue;
+			}
+			const midY = cardRect.top + cardRect.height / 2;
+			if (y < midY) {
+				boundary = i;
+				top = cardRect.top;
+				break;
+			}
+		}
+		if (boundary === cards.length && cards.length > 0) {
+			const lastRect = cards[cards.length - 1]?.getBoundingClientRect();
+			if (lastRect !== undefined) {
+				top = lastRect.bottom;
+			}
+		}
+		const kind =
+			boundary === cards.length && cards.length > 0
+				? 'after-story'
+				: 'before-story';
+		const rect = {
+			left: colRect.left,
+			top,
+			bottom: top,
+			right: colRect.right,
+			width: colRect.width,
+			height: 0,
+			x: colRect.left,
+			y: top,
+			toJSON: () => ({}),
+		} as DOMRect;
+		return {
+			kind,
+			orientation: 'horizontal',
+			rect,
+			edge: 'top',
+			cellKey,
+			boundary,
+		};
+	}
+	return null;
+}
+
+/**
+ * Compute the drop slot for an activity drag (T015). The slot's `boundary`
+ * is the insertion index within the flattened activity-cell order
+ * (pre-drop display order, including the dragged activity) — a line at the
+ * left edge of the hovered cell (boundary before it) or at the right edge
+ * (boundary after it). Returns `null` when the pointer is over no activity
+ * header cell.
+ */
+export function computeActivitySlot(
+	containerEl: HTMLElement,
+	x: number,
+	y: number,
+	activities: readonly ActivityInfo[],
+): ActivitySlot | null {
+	const cells = Array.from(containerEl.querySelectorAll('.usm-header-cell--activity'));
+	for (let i = 0; i < cells.length; i += 1) {
+		const cell = cells[i];
+		const activity = activities[i];
+		if (cell === undefined || activity === undefined) {
+			continue;
+		}
+		const rect = cell.getBoundingClientRect();
+		if (
+			x < rect.left ||
+			x > rect.right ||
+			y < rect.top ||
+			y > rect.bottom
+		) {
+			continue;
+		}
+		const midX = rect.left + rect.width / 2;
+		const before = x < midX;
+		const boundary = before ? i : i + 1;
+		const boundaryX = before ? rect.left : rect.right;
+		const rect0 = {
+			left: boundaryX,
+			top: rect.top,
+			right: boundaryX,
+			bottom: rect.bottom,
+			width: 0,
+			height: rect.height,
+			x: boundaryX,
+			y: rect.top,
+			toJSON: () => ({}),
+		} as DOMRect;
+		return {
+			kind: before ? 'before-activity' : 'after-activity',
+			orientation: 'vertical',
+			rect: rect0,
+			edge: before ? 'left' : 'right',
+			boundary,
+			targetActivityKey: activity.activityKey,
+		};
+	}
+	return null;
+}
+
+/**
+ * Compute the drop slot for a task drag (T014). The slot's `boundary`
+ * is the insertion index within the flattened task-cell order
+ * (pre-drop display order, including the dragged task) — a line at the
+ * left edge of the hovered cell (boundary before it) or at the right
+ * edge (boundary after it). Returns `null` when the pointer is over no
+ * task header cell.
+ */
+export function computeTaskSlot(
+	containerEl: HTMLElement,
+	x: number,
+	y: number,
+	tasks: readonly TaskInfo[],
+): TaskSlot | null {
+	const cells = Array.from(containerEl.querySelectorAll('.usm-header-cell--task'));
+	for (let i = 0; i < cells.length; i += 1) {
+		const cell = cells[i];
+		const task = tasks[i];
+		if (cell === undefined || task === undefined) {
+			continue;
+		}
+		const rect = cell.getBoundingClientRect();
+		if (
+			x < rect.left ||
+			x > rect.right ||
+			y < rect.top ||
+			y > rect.bottom
+		) {
+			continue;
+		}
+		const midX = rect.left + rect.width / 2;
+		const before = x < midX;
+		const boundary = before ? i : i + 1;
+		const boundaryX = before ? rect.left : rect.right;
+		const rect0 = {
+			left: boundaryX,
+			top: rect.top,
+			right: boundaryX,
+			bottom: rect.bottom,
+			width: 0,
+			height: rect.height,
+			x: boundaryX,
+			y: rect.top,
+			toJSON: () => ({}),
+		} as DOMRect;
+		return {
+			kind: before ? 'before-task' : 'after-task',
+			orientation: 'vertical',
+			rect: rect0,
+			edge: before ? 'left' : 'right',
+			boundary,
+			targetActivityKey: task.activityKey,
+			targetTaskKey: task.taskKey,
+		};
+	}
+	return null;
+}
+
+/**
+ * Compute the drop slot for an epic drag (T013). The slot's `boundary`
+ * is the insertion index within the flattened leaf-column order
+ * (pre-drop display order, including the dragged epic) — a line at the
+ * left edge of the hovered column (boundary before it) or at the right
+ * edge (boundary after it). Returns `null` when the pointer is over no
+ * leaf epic column.
+ */
+export function computeEpicSlot(
+	containerEl: HTMLElement,
+	x: number,
+	y: number,
+	columns: readonly EpicColumnInfo[],
+): EpicSlot | null {
+	const cells = Array.from(containerEl.querySelectorAll('.usm-header-cell--epic'));
+	for (let i = 0; i < cells.length; i += 1) {
+		const cell = cells[i];
+		const column = columns[i];
+		if (cell === undefined || column === undefined) {
+			continue;
+		}
+		const rect = cell.getBoundingClientRect();
+		if (
+			x < rect.left ||
+			x > rect.right ||
+			y < rect.top ||
+			y > rect.bottom
+		) {
+			continue;
+		}
+		const midX = rect.left + rect.width / 2;
+		const before = x < midX;
+		const boundary = before ? i : i + 1;
+		const boundaryX = before ? rect.left : rect.right;
+		const rect0 = {
+			left: boundaryX,
+			top: rect.top,
+			right: boundaryX,
+			bottom: rect.bottom,
+			width: 0,
+			height: rect.height,
+			x: boundaryX,
+			y: rect.top,
+			toJSON: () => ({}),
+		} as DOMRect;
+		return {
+			kind: before ? 'before-epic' : 'after-epic',
+			orientation: 'vertical',
+			rect: rect0,
+			edge: before ? 'left' : 'right',
+			boundary,
+			targetColumn: column,
+		};
+	}
+	return null;
 }

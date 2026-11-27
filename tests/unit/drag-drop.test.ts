@@ -165,6 +165,22 @@ describe('drag & drop engine (T008)', () => {
 		expect(source.classList.contains('usm-drag-source--ghosted')).toBe(false);
 	});
 
+	it('starts a drag from a source that is itself interactive (e.g. a role=button card)', () => {
+		const source = makeSource();
+		source.setAttribute('role', 'button');
+		const header = document.createElement('div');
+		header.textContent = 'Card title';
+		source.appendChild(header);
+		const onDragStart = vi.fn();
+		startDrag({ sourceEl: source, onDragStart });
+
+		// Pressing the inner (non-interactive) part of the source still drags.
+		header.dispatchEvent(pointerEvent('pointerdown', { clientX: 100, clientY: 100 }));
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 160, clientY: 100 }));
+
+		expect(onDragStart).toHaveBeenCalledTimes(1);
+	});
+
 	it('never starts a drag from a button inside the source (FR-014)', () => {
 		const source = makeSource();
 		const button = document.createElement('button');

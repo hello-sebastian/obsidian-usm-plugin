@@ -221,6 +221,9 @@ export function parseBoardEntries(app: App, boardFile: TFile): ParsedBoard {
 		const id = `${boardFile.path}::${index}`;
 		const displayText = wikilinkDisplayText(link);
 		const dest = app.metadataCache.getFirstLinkpathDest(link.link, boardFile.path);
+		// Line index inside the board body — links are filtered to body
+		// lines (file line > frontmatterEndLine), so the offset is exact.
+		const bodyLineIndex = link.position.start.line - (frontmatterEndLine + 1);
 
 		if (dest === null) {
 			// Broken link → placeholder entry (FR-018 edge case). A missing note
@@ -239,6 +242,7 @@ export function parseBoardEntries(app: App, boardFile: TFile): ParsedBoard {
 				title: displayText,
 				attributes: { ...EMPTY_ATTRIBUTES },
 				isBroken: true,
+				bodyLineIndex,
 			});
 			return;
 		}
@@ -271,6 +275,7 @@ export function parseBoardEntries(app: App, boardFile: TFile): ParsedBoard {
 				title,
 				attributes,
 				isBroken: false,
+				bodyLineIndex,
 			});
 			return;
 		}
@@ -294,6 +299,7 @@ export function parseBoardEntries(app: App, boardFile: TFile): ParsedBoard {
 			title,
 			key: normalizeKey(title),
 			parentPath,
+			bodyLineIndex,
 		});
 	});
 

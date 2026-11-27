@@ -162,6 +162,7 @@ describe('T002 — section-based DOM structure (R-17, R-18, R-19, R-22)', () => 
 			},
 			title: 'Story 1',
 			isBroken: false,
+			bodyLineIndex: 0,
 		};
 		// Synthetic model: one Epic column, two release rows — 'R-empty' has
 		// no stories (unreachable from the real domain model, which derives

@@ -40,6 +40,7 @@ describe('test infrastructure smoke test (T027)', () => {
 			attributes: { activity: null, task: null, epic: null, release: null },
 			title: 'S3',
 			isBroken: false,
+			bodyLineIndex: 0,
 		};
 		const model = buildGridModel([entry], []);
 		const key = cellKey(UNASSIGNED, UNASSIGNED, UNASSIGNED, UNASSIGNED);

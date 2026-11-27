@@ -23,7 +23,7 @@ function makeHierarchy(
 	path: string,
 	parentPath: string | null = null,
 ): HierarchyNoteEntry {
-	return { kind, targetPath: path, title, key: title.trim().toLowerCase(), parentPath };
+	return { kind, targetPath: path, title, key: title.trim().toLowerCase(), parentPath, bodyLineIndex: 0 };
 }
 
 function story(id: string, options: {
@@ -41,6 +41,7 @@ function story(id: string, options: {
 		displayText: title,
 		title,
 		isBroken: options.broken === true,
+		bodyLineIndex: 0,
 		attributes: {
 			epic: options.epic !== undefined ? { text: options.epic, linkPath: pathFor(options.epic) } : null,
 			task: options.task !== undefined ? { text: options.task, linkPath: pathFor(options.task) } : null,
