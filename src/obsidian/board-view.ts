@@ -46,10 +46,12 @@ import type { ActivityInfo, EpicColumnInfo, TaskInfo } from '../ui/board-rendere
 import {
 	moveActivityInBoard,
 	moveEpicInBoard,
+	moveReleaseInBoard,
 	moveStoryInBoard,
 	moveTaskInBoard,
 	type ActivityMovePlan,
 	type EpicMovePlan,
+	type ReleaseMovePlan,
 	type StoryMovePlan,
 	type TaskMovePlan,
 } from './board-file-writer';
@@ -362,7 +364,7 @@ export class BoardView extends FileView {
 		};
 		// Measure the render duration for the debug panel (T022, FR-020).
 		const renderStart = performance.now();
-		new BoardRenderer(container, openLink, this.onStoryDrop, this.onEpicDrop, this.onTaskDrop, this.onActivityDrop).render(this.model);
+		new BoardRenderer(container, openLink, this.onStoryDrop, this.onEpicDrop, this.onTaskDrop, this.onActivityDrop, this.onReleaseDrop).render(this.model);
 		this.lastRenderMs = performance.now() - renderStart;
 		container.scrollTop = scrollTop;
 		container.scrollLeft = scrollLeft;
@@ -423,6 +425,19 @@ export class BoardView extends FileView {
 		targetColumn: ActivityInfo,
 	): void => {
 		this.handleActivityDrop(sourcePath, sourceBoundary, targetBoundary, targetColumn);
+	};
+
+	/**
+	 * Bound handler for the renderer's release-drop callback (T016).
+	 * `this.onReleaseDrop` is passed to the renderer so no re-render is
+	 * scheduled from inside the callback.
+	 */
+	private readonly onReleaseDrop = (
+		sourcePath: string,
+		sourceBoundary: number,
+		targetBoundary: number,
+	): void => {
+		this.handleReleaseDrop(sourcePath, sourceBoundary, targetBoundary);
 	};
 
 	/**
@@ -814,6 +829,52 @@ export class BoardView extends FileView {
 	/** Write the moved activity via the board-file writer, then re-render. */
 	private async applyActivityMove(file: TFile, plan: ActivityMovePlan): Promise<void> {
 		await moveActivityInBoard(this.app, file, plan);
+		this.renderAfterWrite(file);
+	}
+
+	/**
+	 * Handle a release dropped onto a target position (T016). Releases are
+	 * top-level — only the body order moves; stories and their lines are
+	 * never touched. Self-drop cancels.
+	 */
+	private handleReleaseDrop(
+		sourcePath: string,
+		sourceBoundary: number,
+		targetBoundary: number,
+	): void {
+		const file = this.file;
+		if (file === null) {
+			return;
+		}
+		const source = this.hierarchy.find(
+			(n) => n.kind === 'release' && n.targetPath === sourcePath,
+		);
+		if (source === undefined) {
+			return;
+		}
+
+		// Self-drop = cancel: the release lands back at its current slot.
+		if (targetBoundary === sourceBoundary || targetBoundary === sourceBoundary + 1) {
+			return;
+		}
+
+		const healthy = this.hierarchy.filter((n) => n.kind === 'release');
+		const allRemaining = healthy.filter((n) => n.targetPath !== sourcePath);
+		// The boundary is an insertion point into the pre-drop flattened order.
+		// Removing the dragged release shifts every later position down by one.
+		const globalPosition =
+			targetBoundary > sourceBoundary ? targetBoundary - 1 : targetBoundary;
+		const insertAt = Math.max(0, Math.min(globalPosition, allRemaining.length));
+
+		const plan: ReleaseMovePlan = { source, insertAt };
+		void this.applyReleaseMove(file, plan).catch((err: unknown) => {
+			console.error('USM: release move failed', err);
+		});
+	}
+
+	/** Write the moved release via the board-file writer, then re-render. */
+	private async applyReleaseMove(file: TFile, plan: ReleaseMovePlan): Promise<void> {
+		await moveReleaseInBoard(this.app, file, plan);
 		this.renderAfterWrite(file);
 	}
 

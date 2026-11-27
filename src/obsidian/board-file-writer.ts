@@ -1086,3 +1086,114 @@ export async function moveActivityInBoard(
 		return serializeBoardFile({ frontmatter: parts.frontmatter, body });
 	});
 }
+
+/** True when a link target resolves to a release note (`usm-object: release`). */
+function isReleaseLink(
+	app: App,
+	target: string,
+	boardFilePath: string,
+): boolean {
+	const dest = app.metadataCache.getFirstLinkpathDest(target, boardFilePath);
+	if (dest === null) {
+		return false;
+	}
+	const frontmatter = app.metadataCache.getFileCache(dest)?.frontmatter;
+	const raw = getFrontmatterValue(frontmatter ?? {}, 'usm-object');
+	return typeof raw === 'string' && raw.trim().toLowerCase() === 'release';
+}
+
+/** Plan for a release move (T016): position only — releases carry no relations. */
+export interface ReleaseMovePlan {
+	/** The release note being moved (carries `bodyLineIndex`). */
+	source: HierarchyNoteEntry;
+	/**
+	 * Insertion index within the remaining release lines (0..groupCount).
+	 */
+	insertAt: number;
+}
+
+/**
+ * Move a release note to a new position among the other release lines (T016).
+ * Releases are top-level (no parent note, no stored relations), so the
+ * dragged line is the only line that moves; stories and their lines are
+ * never touched — the display row follows the note's body order.
+ *
+ * 1. The board body: the dragged release line is removed, and the remaining
+ *    release-note lines keep their relative order. The dragged line is
+ *    reinserted before the anchor release line (or after the last remaining
+ *    release line when insertAt is one past the end).
+ */
+export async function moveReleaseInBoard(
+	app: App,
+	boardFile: TFile,
+	plan: ReleaseMovePlan,
+): Promise<void> {
+	const source = plan.source;
+	if (source.targetPath === null) {
+		throw new Error('Release entry has no target note — refusing to write');
+	}
+	// Pre-flight: the dragged line must still resolve to the source — refuse
+	// before any file is touched. The in-callback check below is the
+	// race-guard after the pre-flight read.
+	const preflightContent = await app.vault.read(boardFile);
+	const preflightLinks = parseBoardLinks(parseBoardFile(preflightContent).body);
+	const preflightLink = preflightLinks.find(
+		(l) => l.lineIndex === source.bodyLineIndex,
+	);
+	if (preflightLink === undefined) {
+		throw new Error('Release line not found in board body — refusing to write');
+	}
+	const preflightDest = app.metadataCache.getFirstLinkpathDest(
+		preflightLink.target,
+		boardFile.path,
+	);
+	if (preflightDest?.path !== source.targetPath) {
+		throw new Error('Release body line mismatch — refusing to write');
+	}
+
+	// Board body.
+	await app.vault.process(boardFile, (content) => {
+		const parts = parseBoardFile(content);
+		const body = [...parts.body];
+		const links = parseBoardLinks(body);
+		const draggedLine = source.bodyLineIndex;
+		const draggedLink = links.find((l) => l.lineIndex === draggedLine);
+		if (draggedLink === undefined) {
+			throw new Error('Release line not found in board body — refusing to write');
+		}
+		const dest = app.metadataCache.getFirstLinkpathDest(
+			draggedLink.target,
+			boardFile.path,
+		);
+		if (dest?.path !== source.targetPath) {
+			throw new Error('Release body line mismatch — refusing to write');
+		}
+
+		// Remove the dragged line (descending order not needed — single line).
+		const rawLine = body[draggedLine]!;
+		body.splice(draggedLine, 1);
+
+		// Re-parse after removal so the anchor line indices are fresh.
+		const remaining = parseBoardLinks(body);
+		const releaseLinks = remaining.filter((l) =>
+			isReleaseLink(app, l.target, boardFile.path),
+		);
+
+		const insertAt = Math.max(0, Math.min(plan.insertAt, releaseLinks.length));
+		let insertion: number;
+		if (insertAt < releaseLinks.length) {
+			// Land before the anchor release line.
+			insertion = releaseLinks[insertAt]!.lineIndex;
+		} else if (releaseLinks.length > 0) {
+			// Land after the last remaining release line.
+			insertion = releaseLinks[releaseLinks.length - 1]!.lineIndex + 1;
+		} else {
+			// The group is empty — land at the very end of the body.
+			insertion = body.length;
+		}
+
+		body.splice(insertion, 0, rawLine);
+
+		return serializeBoardFile({ frontmatter: parts.frontmatter, body });
+	});
+}

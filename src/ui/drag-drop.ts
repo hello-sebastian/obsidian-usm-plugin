@@ -257,7 +257,6 @@ export function startDrag(options: DragStartOptions): DragSession {
 
 	const teardown = (): void => {
 		phase = 'done';
-		sourceEl.removeEventListener('pointerdown', onPointerDown);
 		clearTimeout(longPressTimer ?? undefined);
 		if (rafId !== null) {
 			cancelAnimationFrame(rafId);
@@ -288,7 +287,31 @@ export function startDrag(options: DragStartOptions): DragSession {
 		}
 		sourceEl.classList.remove('usm-drag-source--ghosted');
 		document.body.classList.remove('usm-dragging');
+		rearm();
 	};
+
+	/**
+	 * Re-arm the session after a terminal event so the same source can be
+	 * dragged again. The default wiring never calls the session's cancel()
+	 * — terminal events (drop, cancel, plain click, cancelled long-press)
+	 * all end the active gesture, not the source.
+	 */
+	function rearm(): void {
+		phase = 'pending';
+		dragStarted = false;
+		mode = 'move';
+		isTouch = false;
+		longPressTimer = null;
+		ghost = null;
+		highlight = null;
+		rafId = null;
+		lastSlot = null;
+		startX = 0;
+		startY = 0;
+		lastX = 0;
+		lastY = 0;
+		sourceEl.addEventListener('pointerdown', onPointerDown);
+	}
 
 	function onPointerMove(evt: PointerEvent): void {
 		lastX = evt.clientX;
@@ -361,12 +384,12 @@ export function startDrag(options: DragStartOptions): DragSession {
 	function tightenUp(): void {
 		// Pending phase ends without a drag (plain click / cancelled long-press).
 		phase = 'done';
-		sourceEl.removeEventListener('pointerdown', onPointerDown);
 		clearTimeout(longPressTimer ?? undefined);
 		document.removeEventListener('pointermove', onPointerMove);
 		document.removeEventListener('pointerup', onPointerUp);
 		document.removeEventListener('pointercancel', onPointerCancel);
 		document.removeEventListener('keydown', onKeydown);
+		rearm();
 	}
 
 	function cancelSession(): void {

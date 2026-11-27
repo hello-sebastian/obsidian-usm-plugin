@@ -181,6 +181,40 @@ describe('drag & drop engine (T008)', () => {
 		expect(onDragStart).toHaveBeenCalledTimes(1);
 	});
 
+	it('re-arms after a drop so the same source can be dragged again', () => {
+		const source = makeSource();
+		const onDragStart = vi.fn();
+		startDrag({ sourceEl: source, onDragStart });
+
+		// First drag — a complete drag and drop.
+		source.dispatchEvent(pointerEvent('pointerdown', { clientX: 100, clientY: 100 }));
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 160, clientY: 100 }));
+		document.dispatchEvent(pointerEvent('pointerup', { clientX: 160, clientY: 100 }));
+		expect(onDragStart).toHaveBeenCalledTimes(1);
+
+		// Second drag — the same source must begin a drag again.
+		source.dispatchEvent(pointerEvent('pointerdown', { clientX: 200, clientY: 200 }));
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 260, clientY: 200 }));
+		expect(onDragStart).toHaveBeenCalledTimes(2);
+		document.dispatchEvent(pointerEvent('pointerup', { clientX: 260, clientY: 200 }));
+	});
+
+	it('re-arms after an Escape cancel so the same source can be dragged again', () => {
+		const source = makeSource();
+		const onDragStart = vi.fn();
+		startDrag({ sourceEl: source, onDragStart });
+
+		source.dispatchEvent(pointerEvent('pointerdown', { clientX: 100, clientY: 100 }));
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 160, clientY: 100 }));
+		document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+		expect(onDragStart).toHaveBeenCalledTimes(1);
+
+		source.dispatchEvent(pointerEvent('pointerdown', { clientX: 200, clientY: 200 }));
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 260, clientY: 200 }));
+		expect(onDragStart).toHaveBeenCalledTimes(2);
+		document.dispatchEvent(pointerEvent('pointerup', { clientX: 260, clientY: 200 }));
+	});
+
 	it('never starts a drag from a button inside the source (FR-014)', () => {
 		const source = makeSource();
 		const button = document.createElement('button');

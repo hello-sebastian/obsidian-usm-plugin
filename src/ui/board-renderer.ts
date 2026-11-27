@@ -165,6 +165,23 @@ export type ActivityDropCallback = (
 ) => void;
 
 /**
+ * Slot reported for a release drag (T016): a horizontal accent line
+ * between two release sections, plus the insertion boundary
+ * (0..n, pre-drop display order of the non-UNASSIGNED release rows,
+ * including the dragged release).
+ */
+export interface ReleaseSlot extends SlotHighlight {
+	boundary: number;
+}
+
+/** Called by the renderer on a release-drop (T016). */
+export type ReleaseDropCallback = (
+	sourcePath: string,
+	sourceBoundary: number,
+	targetBoundary: number,
+) => void;
+
+/**
  * Renders a {@link GridModel} into a scroll container as a section-based
  * layout (sticky column-header block + one grid per release section).
  */
@@ -185,6 +202,9 @@ export class BoardRenderer {
 
 	/** Called when an activity is dropped into a target position (T015). */
 	private readonly onActivityDrop: ActivityDropCallback | undefined;
+
+	/** Called when a release is dropped into a target position (T016). */
+	private readonly onReleaseDrop: ReleaseDropCallback | undefined;
 
 	/** Flattened leaf columns of the last render (T013); set by `render`. */
 	private renderedColumns: EpicColumnInfo[] = [];
@@ -330,6 +350,32 @@ export class BoardRenderer {
 	};
 
 	/**
+	 * Per-render registry of draggable release headers → {sourcePath,
+	 * sourceBoundary}. Keeps the per-header drag wiring closure-free.
+	 */
+	private readonly releaseCellOps = new Map<
+		HTMLElement,
+		{ sourcePath: string; sourceBoundary: number }
+	>();
+
+	/** Stable drag-move handler shared by every release header (T016). */
+	private readonly onReleaseDragMove = (info: DragMoveInfo) => {
+		return computeReleaseSlot(this.containerEl, info.x, info.y);
+	};
+
+	/** Stable drag-end handler shared by every release header (T016). */
+	private readonly onReleaseDragEnd = (info: DragMoveInfo) => {
+		const op = this.releaseCellOps.get(info.sourceEl);
+		if (op === undefined) {
+			return;
+		}
+		const slot = computeReleaseSlot(this.containerEl, info.x, info.y);
+		if (slot !== null) {
+			this.onReleaseDrop?.(op.sourcePath, op.sourceBoundary, slot.boundary);
+		}
+	};
+
+	/**
 	 * @param containerEl The map scroll container (`.usm-board-map`),
 	 *   which already has `overflow: auto` on both axes (research R-04).
 	 * @param openLink Callback that opens a note by its resolved path. Used
@@ -343,6 +389,8 @@ export class BoardRenderer {
 	 *   headers still render but are not draggable.
 	 * @param onActivityDrop Callback for activity-drop (T015). When omitted,
 	 *   activity headers still render but are not draggable.
+	 * @param onReleaseDrop Callback for release-drop (T016). When omitted,
+	 *   release headers still render but are not draggable.
 	 */
 	constructor(
 		containerEl: HTMLElement,
@@ -351,6 +399,7 @@ export class BoardRenderer {
 		onEpicDrop?: EpicDropCallback,
 		onTaskDrop?: TaskDropCallback,
 		onActivityDrop?: ActivityDropCallback,
+		onReleaseDrop?: ReleaseDropCallback,
 	) {
 		this.containerEl = containerEl;
 		this.openLink = openLink ?? (() => {});
@@ -358,6 +407,7 @@ export class BoardRenderer {
 		this.onEpicDrop = onEpicDrop;
 		this.onTaskDrop = onTaskDrop;
 		this.onActivityDrop = onActivityDrop;
+		this.onReleaseDrop = onReleaseDrop;
 	}
 
 	/**
@@ -484,9 +534,17 @@ export class BoardRenderer {
 			...model.releases.filter((label) => label !== UNASSIGNED),
 		];
 
+		const nonUnassigned = orderedReleases.filter((l) => l !== UNASSIGNED);
 		for (const releaseLabel of orderedReleases) {
 			const section = releases.createEl('section', { cls: 'usm-release' });
-			this.renderReleaseHeader(section, releaseLabel, model);
+			const releaseIndex =
+				releaseLabel === UNASSIGNED
+					? -1
+					: nonUnassigned.indexOf(releaseLabel);
+			if (releaseIndex >= 0) {
+				section.setAttribute('data-usm-release-index', String(releaseIndex));
+			}
+			this.renderReleaseHeader(section, releaseLabel, model, releaseIndex);
 
 			const body = section.createDiv({ cls: 'usm-release-body' });
 			const grid = body.createDiv({ cls: 'usm-release-grid' });
@@ -522,6 +580,7 @@ export class BoardRenderer {
 		section: HTMLElement,
 		releaseLabel: string,
 		model: GridModel,
+		releaseIndex: number = -1,
 	): void {
 		const header = section.createDiv({ cls: 'usm-release-header' });
 		// "Unassigned" release section (FR-011): mark the header itself so
@@ -542,7 +601,40 @@ export class BoardRenderer {
 		setIcon(toggle, 'chevron-down');
 		const title = header.createDiv({ cls: 'usm-release-title' });
 		this.renderHeaderContent(title, 'release', releaseLabel, model);
+		if (releaseIndex >= 0) {
+			this.wireReleaseDrag(title, releaseLabel, releaseIndex, model);
+		}
 		this.addReservedSlots(header);
+	}
+
+	/**
+	 * Wire release drag & drop on the release title bar (T016). The title
+	 * bar is draggable only when it resolves to a real note — the
+	 * UNASSIGNED sentinel is never draggable. The engine allows the source
+	 * itself to be interactive (role=button); interactive elements inside
+	 * it (e.g. buttons) never start a drag.
+	 */
+	private wireReleaseDrag(
+		title: HTMLElement,
+		releaseLabel: string,
+		index: number,
+		model: GridModel,
+	): void {
+		if (this.onReleaseDrop === undefined) {
+			return;
+		}
+		const key = normalizeKey(releaseLabel);
+		const linkPath = model.headerLinks.get(`release:${key}`);
+		if (linkPath === undefined) {
+			return;
+		}
+		title.addClass('usm-draggable');
+		this.releaseCellOps.set(title, { sourcePath: linkPath, sourceBoundary: index });
+		startDrag({
+			sourceEl: title,
+			onDragMove: this.onReleaseDragMove,
+			onDragEnd: this.onReleaseDragEnd,
+		});
 	}
 
 	/**
@@ -941,6 +1033,62 @@ export function computeTaskSlot(
 			boundary,
 			targetActivityKey: task.activityKey,
 			targetTaskKey: task.taskKey,
+		};
+	}
+	return null;
+}
+
+/**
+ * Compute the drop slot for a release drag (T016). The slot's `boundary`
+ * is the insertion index within the display order of the non-UNASSIGNED
+ * release rows (pre-drop order, including the dragged release) — a
+ * horizontal line at the top edge of the hovered section (boundary
+ * before it) or at the bottom edge (boundary after it). Returns `null`
+ * when the pointer is over no release section (UNASSIGNED is not a drop
+ * target).
+ */
+export function computeReleaseSlot(
+	containerEl: HTMLElement,
+	x: number,
+	y: number,
+): ReleaseSlot | null {
+	const sections = Array.from(containerEl.querySelectorAll('.usm-release'));
+	for (const section of sections) {
+		const indexAttr = section.getAttribute('data-usm-release-index');
+		if (indexAttr === null) {
+			continue;
+		}
+		const rect = section.getBoundingClientRect();
+		if (
+			x < rect.left ||
+			x > rect.right ||
+			y < rect.top ||
+			y > rect.bottom
+		) {
+			continue;
+		}
+		const midY = rect.top + rect.height / 2;
+		const before = y < midY;
+		const index = Number(indexAttr);
+		const boundary = before ? index : index + 1;
+		const edgeY = before ? rect.top : rect.bottom;
+		const rect0 = {
+			left: rect.left,
+			top: edgeY,
+			right: rect.right,
+			bottom: edgeY,
+			width: rect.width,
+			height: 0,
+			x: rect.left,
+			y: edgeY,
+			toJSON: () => ({}),
+		} as DOMRect;
+		return {
+			kind: 'between-releases',
+			orientation: 'horizontal',
+			rect: rect0,
+			edge: before ? 'top' : 'bottom',
+			boundary,
 		};
 	}
 	return null;

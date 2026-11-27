@@ -75,7 +75,7 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 
 **Independent Test**: Create a board with 3+ releases and stories in each; drag a release between two other releases and verify the whole row — including stories, order, and assignments — follows.
 
-- [ ] T016 [US2] Wire release title-bar drag & drop — drag handle on the release title bar in src/ui/board-renderer.ts (excluding interactive elements); drop reorders the release note in the board body via src/obsidian/board-file-writer.ts; src/obsidian/board-view.ts re-renders preserving the scroll position ([E-09](#e-09), [E-03](#e-03))
+- [X] T016 [US2] Wire release title-bar drag & drop — drag handle on the release title bar in src/ui/board-renderer.ts (excluding interactive elements); drop reorders the release note in the board body via src/obsidian/board-file-writer.ts; src/obsidian/board-view.ts re-renders preserving the scroll position ([E-09](#e-09), [E-03](#e-03))
 
 **Checkpoint**: User Stories 1 AND 2 are both functional and independently testable
 

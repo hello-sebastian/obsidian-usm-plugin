@@ -928,3 +928,103 @@ describe('moveActivityInBoard (T015)', () => {
 		expect(contents.get('Board.md')).toBe(before);
 	});
 });
+
+// --- moveReleaseInBoard (T016) ──────────────────────────────────────────
+
+import { moveReleaseInBoard, type ReleaseMovePlan } from '../../src/obsidian/board-file-writer';
+
+const releaseFixture = (): Record<string, string> => ({
+	'Board.md': [
+		'---',
+		'usm-board: true',
+		'---',
+		'- [[Release1]]',
+		'- [[Activity1]]',
+		'- [[Task1]]',
+		'- [[E1]]',
+		'- [[Release2]]',
+		'- [[Release3]]',
+		'- [[S1]]',
+		'',
+	].join('\n'),
+	'Release1.md': '---\nusm-object: release\ntitle: "Release1"\n---\n',
+	'Release2.md': '---\nusm-object: release\ntitle: "Release2"\n---\n',
+	'Release3.md': '---\nusm-object: release\ntitle: "Release3"\n---\n',
+	'Activity1.md': '---\nusm-object: activity\ntitle: "Activity1"\n---\n',
+	'Task1.md': '---\nusm-object: task\ntitle: "Task1"\nactivity: "[[Activity1]]"\n---\n',
+	'E1.md': '---\nusm-object: epic\ntitle: E1\ntask: "[[Task1]]"\n---\n',
+	'S1.md': '---\nstory: Story 1\nepic: "[[E1]]"\n---\n',
+});
+
+const releaseEntry = (overrides: Partial<HierarchyNoteEntry> = {}): HierarchyNoteEntry => ({
+	kind: 'release',
+	targetPath: 'Release1.md',
+	title: 'Release1',
+	key: 'release1',
+	parentPath: null,
+	bodyLineIndex: 0,
+	...overrides,
+});
+
+describe('moveReleaseInBoard (T016)', () => {
+	it('moves the release line after another release (stories untouched)', async () => {
+		const { app, contents } = createMockAppWithHierarchy(releaseFixture());
+		const plan: ReleaseMovePlan = {
+			source: releaseEntry(),
+			insertAt: 2,
+		};
+		await moveReleaseInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, plan);
+		const after = contents.get('Board.md')!;
+		expect(after.indexOf('- [[Release2]]')).toBeLessThan(after.indexOf('- [[Release3]]'));
+		expect(after.indexOf('- [[Release3]]')).toBeLessThan(after.indexOf('- [[Release1]]'));
+		// The story line is left in place, after all releases.
+		expect(after.indexOf('- [[S1]]')).toBeGreaterThan(after.indexOf('- [[Release1]]'));
+		expect(after.indexOf('- [[S1]]')).toBeGreaterThan(after.indexOf('- [[Release2]]'));
+		// Releases carry no relations — the note contents are untouched.
+		expect(contents.get('Release1.md')).toContain('usm-object: release');
+		expect(contents.get('Release1.md')).toContain('title: "Release1"');
+		expect(contents.get('S1.md')).toContain('epic: "[[E1]]"');
+	});
+
+	it('moves the release line before an earlier release', async () => {
+		const { app, contents } = createMockAppWithHierarchy(releaseFixture());
+		const plan: ReleaseMovePlan = {
+			source: releaseEntry({
+				targetPath: 'Release3.md',
+				title: 'Release3',
+				key: 'release3',
+				bodyLineIndex: 5,
+			}),
+			insertAt: 0,
+		};
+		await moveReleaseInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, plan);
+		const after = contents.get('Board.md')!;
+		expect(after.indexOf('- [[Release3]]')).toBeLessThan(after.indexOf('- [[Release1]]'));
+		expect(after.indexOf('- [[Release1]]')).toBeLessThan(after.indexOf('- [[Release2]]'));
+	});
+
+	it('clamps an oversized insertAt to the end of the release group', async () => {
+		const { app, contents } = createMockAppWithHierarchy(releaseFixture());
+		const plan: ReleaseMovePlan = {
+			source: releaseEntry(),
+			insertAt: 99,
+		};
+		await moveReleaseInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, plan);
+		const after = contents.get('Board.md')!;
+		expect(after.indexOf('- [[Release2]]')).toBeLessThan(after.indexOf('- [[Release3]]'));
+		expect(after.indexOf('- [[Release3]]')).toBeLessThan(after.indexOf('- [[Release1]]'));
+	});
+
+	it('refuses to write when the release line no longer matches (defensive guard)', async () => {
+		const { app, contents } = createMockAppWithHierarchy(releaseFixture());
+		const before = contents.get('Board.md')!;
+		const plan: ReleaseMovePlan = {
+			source: releaseEntry({ bodyLineIndex: 99 }),
+			insertAt: 1,
+		};
+		await expect(
+			moveReleaseInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, plan),
+		).rejects.toThrow(/release line/i);
+		expect(contents.get('Board.md')).toBe(before);
+	});
+});
