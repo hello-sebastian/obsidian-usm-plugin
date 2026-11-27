@@ -1,0 +1,323 @@
+---
+
+description: "Task list for board editing & interactions (drag & drop, add, rename, delete, duplicate, split-view, context menus, empty states, Space-panning, formatting)"
+---
+
+# Tasks: Board Editing & Interactions
+
+**Input**: Design documents from `/specs/003-board-editing/`
+
+**Prerequisites**: plan.md (required), spec.md (required), research.md, data-model.md, contracts/, quickstart.md
+
+**Tests**: Domain logic (board-file, templates, board-model, duplicate naming) is test-first (Red-Green-Refactor) per the constitution — those tasks carry their own unit-test tasks. UI/wiring tasks are verified via the quickstart.md scenarios (Q1–Q11).
+
+**Organization**: Tasks are grouped by user story to enable independent implementation and testing of each story.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel (different files, no dependencies on incomplete tasks)
+- **[Story]**: Which user story this task belongs to (e.g., US1, US2, US3)
+- Include exact file paths in descriptions
+
+## Path Conventions
+
+- **Single project**: `src/`, `tests/` at repository root
+
+---
+
+## Phase 1: Setup (Shared Infrastructure)
+
+**Purpose**: Confirm the existing 001 pipeline is green before feature work begins
+
+- [X] T001 Baseline verification: `npm install`, `npm run build`, `npm test` all green; the 001 three-layer structure (`src/domain/`, `src/obsidian/`, `src/ui/`) loads and the map view renders in `test-vault/` (package.json, README.md)
+
+---
+
+## Phase 2: Foundational (Blocking Prerequisites)
+
+**Purpose**: Core infrastructure that MUST be complete before ANY user story can be implemented
+
+**⚠️ CRITICAL**: No user story phase may begin until this phase is complete
+
+- [ ] T002 [P] Implement the board-file module — pure body parser/serializer with byte-for-byte preservation of non-link lines, ordered link-list operations (insert/remove/move/reposition) in src/domain/board-file.ts; unit tests in tests/unit/board-file.test.ts ([E-01.body](#e-01), [E-07](#e-07))
+- [ ] T003 [P] Implement note templates — note content for story/release/activity/task/epic plus title-cascade helpers in src/domain/templates.ts; unit tests in tests/unit/templates.test.ts ([E-02](#e-02), [E-03](#e-03), [E-04](#e-04), [E-05](#e-05), [E-06](#e-06)); new note files are created in the board note's folder and never overwrite an existing file
+- [ ] T004 [P] Rework the grid model for hierarchy notes — columns from epic notes in body order (Activity→Task→Epic via epic→task→activity consecutive grouping), rows from release notes in body order (Unassigned first), story placement by epic/task/release/activity relations; src/domain/board-model.ts + src/domain/types.ts; unit tests in tests/unit/board-model.test.ts ([E-03](#e-03), [E-04](#e-04), [E-05](#e-05), [E-06](#e-06), [E-07](#e-07))
+- [ ] T005 Wire the board parser — typed parse of the body link list from metadataCache: entries with `kind` ('story'|'release'|'activity'|'task'|'epic'), `targetPath`, `displayText`, `isBroken`; story relations (epic/task/release wikilinks; optional stored `activity` wikilink that must match the derived value through the epic→task→activity chain — on mismatch the story renders in the Unassigned epic/task group) in src/obsidian/board-parser.ts ([E-02](#e-02), [E-07](#e-07))
+- [ ] T006 Implement the board-file writer — all vault mutations (create note, rename title, delete note, link insert/remove/move) via `vault.process()`/`vault.create()` (atomic, conflict-guarded) in src/obsidian/board-file-writer.ts; new notes are created in the board note's folder and must never overwrite existing files ([E-01](#e-01))
+- [ ] T007 [P] Implement the inline editor — debounced inline title editor (Enter commits, Escape cancels, outside-click saves, board shortcuts suppressed while active, smooth `scrollIntoView`) in src/ui/inline-edit.ts ([E-08](#e-08))
+- [ ] T008 [P] Implement the drag & drop engine — native Pointer Events: source card drops to 30% opacity in place **on move** (on copy the original keeps its opacity), cloned ghost at 30% at the cursor, 3px accent-line slot highlight, edge-proximity auto-scroll, long-press on touch, broken-link cards are never draggable, interactive elements inside the dragged object never start a drag in src/ui/drag-drop.ts ([E-09](#e-09))
+- [ ] T009 [P] Implement the split view — left = board leaf, right = native Markdown editor leaf; tab reuse in the existing right pane when the split is already active in src/ui/split-view.ts (research R-01)
+- [ ] T010 [P] Implement the confirmation dialogs — children-confirmation modal (Delete with contents / Delete but keep contents / Cancel; Duplicate empty / Duplicate with contents / Cancel) in src/ui/dialogs.ts
+- [ ] T011 [P] Extend the English labels and styles — new labels (add/rename/duplicate/delete/split/empty-state/panning) in src/ui/en.ts; CSS classes for drag ghost, accent line, inline-edit field, empty states, grab cursor, split layout in styles.css
+
+**Checkpoint**: Foundation ready — user story implementation can now begin
+
+---
+
+## Phase 3: User Story 1 - Move stories, epics, tasks and activities with drag & drop (Priority: P1) 🎯 MVP
+
+**Goal**: Drag a story within a column, across columns and across releases; drag an epic to a different task/activity or reorder it within its task (epic and all its child stories move together); drag a task to a different activity (task, its epics and all of its stories move together); drag an activity to a new position (activity, its tasks, epics and all of its stories move together). The original drops to 30% opacity, a ghost appears at the cursor, a 3px accent line highlights the slot, the board auto-scrolls at edges, and the board file reflects the new position.
+
+**Independent Test**: Create a board with 4+ releases, 3+ activities (2+ tasks and 2+ epics each) and stories in each; drag a story between two releases, between two columns, and within one column; drag an epic to a different task/activity, a task to a different activity, and an activity to a new position — verifying that the dragged object and all of its children move together and the board file reflects the change.
+
+- [ ] T012 [US1] Wire story-card drag & drop to the board view — pointer handlers (via src/ui/drag-drop.ts) on story cards in src/ui/story-card.ts; drop computes the new position (body order; relation updates when the story moves across columns/releases) via src/obsidian/board-file-writer.ts; drop on the story's own slot is a cancel; Escape cancels mid-drag; broken-link cards are never draggable; a drag must not start from interactive elements inside the card; src/obsidian/board-view.ts handles the re-render preserving the scroll position ([E-09](#e-09), [E-07](#e-07))
+- [ ] T013 [US1] Wire epic drag & drop to the board view — pointer handlers via src/ui/drag-drop.ts on the epic header in src/ui/board-renderer.ts; drop re-assigns the epic's task/activity (or reorders it within the same task) — the epic and all of its child stories move together; when the epic moves across parents, its `task` relation updates to the new parent and every child story's `task` relation updates to the new parent context (the child stories' `activity` re-derives from the new chain; any stored optional `activity` wikilink must match the derived value) — via src/obsidian/board-file-writer.ts; drop on the epic's own slot is a cancel; src/obsidian/board-view.ts re-renders preserving the scroll position ([E-09](#e-09), [E-06](#e-06))
+- [ ] T014 [US1] Wire task drag & drop to the board view — pointer handlers via src/ui/drag-drop.ts on the task header in src/ui/board-renderer.ts; drop re-assigns the task's activity (or reorders it within the same activity) — the task, its epics and all of its stories move together; when the task moves across parents, its `activity` relation updates to the new parent and every child story's `activity` relation updates to the new parent context (the child stories' `task` relation is unchanged — they still point to the same task; any stored optional `activity` wikilink must match the derived value) — via src/obsidian/board-file-writer.ts; drop on the task's own slot is a cancel; src/obsidian/board-view.ts re-renders preserving the scroll position ([E-09](#e-09), [E-05](#e-05))
+- [ ] T015 [US1] Wire activity drag & drop to the board view — pointer handlers via src/ui/drag-drop.ts on the activity header in src/ui/board-renderer.ts; drop reorders the activity (or moves it to a new position) — the activity, its tasks, epics and all of its stories move together — via src/obsidian/board-file-writer.ts; drop on the activity's own slot is a cancel; src/obsidian/board-view.ts re-renders preserving the scroll position ([E-09](#e-09), [E-04](#e-04))
+
+**Checkpoint**: User Story 1 is fully functional and testable independently
+
+---
+
+## Phase 4: User Story 2 - Move releases vertically (Priority: P1)
+
+**Goal**: Drag a release title bar up/down the board; the entire release row (stories, order, assignments) moves as a unit; interactive elements on the title bar do not start a drag.
+
+**Independent Test**: Create a board with 3+ releases and stories in each; drag a release between two other releases and verify the whole row — including stories, order, and assignments — follows.
+
+- [ ] T016 [US2] Wire release title-bar drag & drop — drag handle on the release title bar in src/ui/board-renderer.ts (excluding interactive elements); drop reorders the release note in the board body via src/obsidian/board-file-writer.ts; src/obsidian/board-view.ts re-renders preserving the scroll position ([E-09](#e-09), [E-03](#e-03))
+
+**Checkpoint**: User Stories 1 AND 2 are both functional and independently testable
+
+---
+
+## Phase 5: User Story 3 - Add new objects (Priority: P1)
+
+**Goal**: Add a story (via the "+ Add story" column button), an epic/task/activity (via hover/focus "+", context menu, or empty-state button), or a release (via the "+ Add release" button or the context menu); each new object gets a template-filled md file, a link inserted in the board body, inline title editing starts immediately, and the viewport scrolls smoothly until the edit field is visible.
+
+**Independent Test**: Create an empty board; add the first release; add activities, tasks, epics, and stories; verify each new object appears with a template-filled md file, the link is added to the board file, inline editing starts, and the viewport scrolls so the edit field is visible.
+
+- [ ] T017 [US3] Implement the story addition flow — "+ Add story" button aligned to the bottom of each epic column in src/ui/board-renderer.ts; create the story file from src/domain/templates.ts with epic/task/activity/release relations (file created in the board note's folder, never overwriting an existing file); insert the link in the board body in the column/release position via src/obsidian/board-file-writer.ts; enter inline edit via src/ui/inline-edit.ts and smooth-scroll it into view (contracts/story-file-format.md, [E-02](#e-02), [E-07](#e-07))
+- [ ] T018 [US3] Implement the epic/task/activity addition flow — hover/focus "+" button on each object's right side plus the context-menu "Add" action; create the hierarchy file from src/domain/templates.ts (parent relations: task→activity, epic→task; file created in the board note's folder, never overwriting an existing file); insert the link directly to the right of the source in the same activity/release context via src/obsidian/board-file-writer.ts; enter inline edit and smooth-scroll (contracts/hierarchy-note-format.md, [E-05](#e-05), [E-06](#e-06))
+- [ ] T019 [US3] Implement the release addition flow — "+ Add release" button below the last release plus the context-menu "Add release" action on the release title bar; create the release file (no relations — top-level); insert the link appended at the end (button) or directly below the source (menu) via src/obsidian/board-file-writer.ts (file created in the board note's folder, never overwriting an existing file); enter inline edit and smooth-scroll (contracts/hierarchy-note-format.md, [E-03](#e-03))
+
+**Checkpoint**: User Stories 1–3 are all functional and independently testable
+
+---
+
+## Phase 6: User Story 4 - Context menu on all object types (Priority: P1)
+
+**Goal**: Right-click/two-finger-click/touch long-press an object and get its typed menu — Story: Edit/Rename/Duplicate/Delete; Epic/Task/Activity: Edit/Rename/Duplicate/Delete (+Add); Release: Edit/Add release/Rename/Duplicate/Delete — with the Edit action opening the file in the split view's right pane.
+
+**Independent Test**: Right-click a story, an epic, a task, an activity, and a release; verify each menu contains the specified actions. **Edit and Add-release menu actions are independently testable at P1** — they behave as specified without any other story. **Rename/Duplicate/Delete menu actions depend on the US5/US6/US7 flows** (T021/T022/T024) and are verified once those phases are complete.
+
+- [ ] T020 [US4] Implement the context menu module — per-type native `Menu` builder (Story / Epic-Task-Activity / Release item lists) and wiring in src/obsidian/board-view.ts: `contextmenu` event → `preventDefault()` → `Menu.showAtMouseEvent`; Edit opens the file via src/ui/split-view.ts (T009); Add release calls the release-addition flow from US3 (T019); Rename/Duplicate/Delete call the flows wired in US5/US6/US7 (T021/T022/T024) (research R-07, [R-01](#r-01))
+
+**Checkpoint**: User Story 4 is functional for Edit and Add-release; Rename/Duplicate/Delete complete with US5/US6/US7
+
+---
+
+## Phase 7: User Story 5 - Inline rename (Priority: P2)
+
+**Goal**: Double-click (debounced against single click) or choose Rename from the context menu; rename inline in the object on the board; Enter commits (frontmatter title, never the file name), Escape cancels with no write, click-outside saves; board shortcuts (Space-pan, Backspace/Delete) are disabled while editing; smooth-scroll the field into view.
+
+**Independent Test**: Double-click a story/epic/release; type a new name; press Enter and verify the md file is updated and the board reflects the change; cancel with Escape and verify no write occurs; click outside and verify the save occurs.
+
+- [ ] T021 [US5] Implement the rename flow — double-click + context-menu Rename handlers in src/ui/story-card.ts and src/ui/board-renderer.ts reusing src/ui/inline-edit.ts; Enter writes the title (story cascade `story`→`title`→alias→file name; hierarchy notes use `title`) via src/obsidian/board-file-writer.ts (the md body is never modified); Escape discards; outside click saves; board shortcuts suppressed; smooth scroll-into-view (contracts/story-file-format.md [E-08](#e-08), [E-02](#e-02))
+
+**Checkpoint**: User Stories 1–5 are all functional and independently testable
+
+---
+
+## Phase 8: User Story 6 - Delete with children-confirmation (Priority: P2)
+
+**Goal**: Delete via the context menu — stories proceed directly (delete note via `app.fileManager.trashFile`, remove the link, no dialog); objects with children (Epic/Task/Activity/Release) show the children-confirmation dialog (Delete with contents / Delete but keep contents / Cancel) via src/ui/dialogs.ts.
+
+**Independent Test**: Delete a story (no dialog); delete an epic with stories and confirm the dialog lists both options; verify the resulting md files and board file reflect the chosen outcome.
+
+- [ ] T022 [US6] Implement the deletion flow — story deletion (no dialog) and the children-confirmation flow for Epic/Task/Activity/Release in src/obsidian/board-view.ts + src/obsidian/board-file-writer.ts: with-contents deletes the note, the link, and all child objects recursively; keep-contents deletes the object and link and moves children (stories and child hierarchy) to Unassigned with order preserved — releases keep "keep contents" by clearing the `release` attribute on the stories; via `app.fileManager.trashFile` (research R-06, [E-01](#e-01))
+
+**Checkpoint**: User Stories 1–6 are all functional and independently testable
+
+---
+
+## Phase 9: User Story 7 - Duplicate with children-confirmation (Priority: P2)
+
+**Goal**: Duplicate via the context menu or drag & drop with Alt/Option — a story copies directly adjacent to the original with the same relations and an incremented numeric suffix; objects with children show the dialog (Duplicate empty / Duplicate with contents / Cancel); releases duplicate directly below the original.
+
+**Independent Test**: Duplicate a story via the menu and verify the copy appears adjacent to the original with the same relations and an incremented suffix; duplicate an epic via drag & drop + Alt and verify the dialog appears; choosing "Duplicate with contents" copies the stories; choosing "Duplicate empty" copies only the epic.
+
+- [ ] T023 [US7] Implement duplicate naming — src/domain/duplicate.ts: trailing-number increment (`Onboarding` → `Onboarding 2`), collision-proof uniqueness by incrementing until the candidate is unique among the note titles in the board note's folder; unit tests in tests/unit/duplicate.test.ts ([E-10](#e-10))
+- [ ] T024 [US7] Implement the duplicate flow — menu Duplicate action + Alt/Option drag & drop (via src/ui/drag-drop.ts copy mode) wired in src/ui/story-card.ts / src/ui/board-renderer.ts / src/obsidian/board-view.ts; children-confirmation via src/ui/dialogs.ts; duplicate empty copies only the object (fresh md file + link, incremented suffix); duplicate with contents copies the children recursively — stories, epics, tasks with **fresh ids/titles** and updated relations; a drag & drop Alt/Option copy of a release copies the **whole release content** (all child stories and their assignments), not just the release link; copies are placed directly adjacent (stories) / to the right (hierarchy) / directly below (releases) via src/obsidian/board-file-writer.ts ([E-10](#e-10), [E-09](#e-09), [E-02](#e-02))
+
+**Checkpoint**: User Stories 1–7 are all functional and independently testable
+
+---
+
+## Phase 10: User Story 8 - Edit the file in a side-by-side layout (Priority: P2)
+
+**Goal**: Click an object (or choose Edit in the context menu); the view switches to a side-by-side horizontal layout — board on the left, the file in the right pane (native Markdown editor); if the split is already active, the file opens as a new tab in the right pane.
+
+**Independent Test**: Click a story card; verify the view splits horizontally with the board on the left and the story's md file on the right; click an epic; verify the epic's file opens as a new tab on the right pane when the split is already active.
+
+- [ ] T025 [US8] Wire the side-by-side split-view — click-to-edit and context-menu Edit call src/ui/split-view.ts from src/ui/story-card.ts / src/ui/board-renderer.ts / src/obsidian/board-view.ts: reuse the existing right leaf (tab) when the split is active, otherwise `workspace.getLeaf('split','vertical')` + `leaf.openFile(file)`; the board leaf stays in place (research R-01, [R-01](#r-01)). Note: the Edit action is the same split-view action as the US4 menu path — T009 (split-view module) and T020 (menu Edit) are the single implementations of this behavior; do not duplicate it here
+
+**Checkpoint**: User Stories 1–8 are all functional and independently testable
+
+---
+
+## Phase 11: User Story 9 - Empty states (Priority: P3)
+
+**Goal**: When the board has no Activity, a "+ Add activity" button appears at the position of the first Activity; when an Activity has no Task, a "+ Add task" button appears at the position of the first Task; when a Task has no Epic, a "+ Add epic" button appears at the position of the first Epic; when there are no Releases, the "+ Add release" button is visible at the position of the first Release (and moves below the last release once one is created).
+
+**Independent Test**: Create an empty board; verify the "+ Add release" button appears; create a release; verify the button moves below the last release; verify the "+ Add activity" button appears when the board has no activity, and so on for tasks and epics.
+
+- [ ] T026 [US9] Implement the empty-state buttons — render "+ Add activity"/"+ Add task"/"+ Add epic" at the first-position of their level when empty, and "+ Add release" at the position of the first Release (moving below the last release once one exists), in src/ui/board-renderer.ts, wired to the addition flows from US3 (T017–T019)
+
+**Checkpoint**: User Stories 1–9 are all functional and independently testable
+
+---
+
+## Phase 12: User Story 10 - Pan the board with Space (Priority: P3)
+
+**Goal**: Hold Space; the cursor changes to a grab cursor; dragging pans the board in both axes; release Space to stop.
+
+**Independent Test**: Hold Space; drag on the board; verify the cursor becomes a grab cursor and the board pans in both axes; release the Space key and verify panning stops.
+
+- [ ] T027 [US10] Implement Space-panning — src/ui/panning.ts: global keydown/keyup listener (registered with the component lifecycle), grab cursor on Space hold, pointer-drag scrolls both axes, ignore while inline editing or a modal/menu is open; wired in src/obsidian/board-view.ts (research R-14)
+
+**Checkpoint**: User Stories 1–10 are all functional and independently testable
+
+---
+
+## Phase 13: User Story 11 - Board-Markdown formatting module (Priority: P3)
+
+**Goal**: One module (src/domain/board-file.ts, wired via src/obsidian/board-file-writer.ts) owns all formatting and ordering of the board file — order, groups, positioning — and never overwrites or deletes user notes outside the link structure.
+
+**Independent Test**: Add objects, reorder with drag & drop, delete objects — in each case the board file reflects the final structure and the free-form user notes above/below the link list are byte-for-byte preserved; a visual error is self-healing by re-rendering from the board file.
+
+- [ ] T028 [US11] Verify the formatting module is the single owner — every board-file mutation (add, move, rename, delete, duplicate) routes through src/obsidian/board-file-writer.ts and src/domain/board-file.ts; confirm user notes outside the link list are preserved byte-for-byte across those operations; confirm the map self-heals by re-rendering from the board file (contracts/board-file-format.md, [E-01](#e-01), [E-07](#e-07))
+
+**Checkpoint**: User Stories 1–11 are all functional and independently testable
+
+---
+
+## Phase 14: Polish & Cross-Cutting Concerns
+
+**Purpose**: Improvements that affect multiple user stories
+
+- [ ] T029 Run the quickstart.md validation scenarios (Q1–Q11) against the committed `test-vault/` — desktop first; mobile confirmation for the split view (Q8) and Q11 noted for the E2E environment (quickstart.md)
+- [ ] T030 Final verification — `npm run build`, `npm test`, `npm run lint` green; main.js/manifest.json/styles.css present at the plugin root; README.md updated for the new editing interactions
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Setup (Phase 1)**: No dependencies — can start immediately
+- **Foundational (Phase 2)**: Depends on Phase 1 — BLOCKS all user stories
+- **User Stories (Phase 3+)**: All depend on Phase 2 completion
+  - US1, US2, US3, US4 (P1) can proceed in parallel once Phase 2 completes — in practice they share src/ui/board-renderer.ts, so implement sequentially in priority order (P1 → P2 → P3)
+  - US5, US6, US7, US8 (P2), US9 (P3): after Phase 2; US9 depends on US3's addition flows (T017–T019); US4 depends on US5/US6/US7 for its Rename/Duplicate/Delete menu actions (T021/T022/T024)
+  - US11 (P3): after US1 + US3 + US6 + US7 (all write paths) — verifies the single-owner pipeline end-to-end
+- **Polish (Phase 14)**: Depends on all desired user stories being complete
+
+### User Story Dependencies
+
+- **User Story 1 (P1)**: After Phase 2 — No dependencies on other stories
+- **User Story 2 (P1)**: After Phase 2 — No dependencies on other stories
+- **User Story 3 (P1)**: After Phase 2 — No dependencies on other stories
+- **User Story 4 (P1)**: After Phase 2 — Edit and Add-release actions are independent (T009, T019); Rename/Duplicate/Delete depend on US5/US6/US7 (T021/T022/T024)
+- **User Story 5 (P2)**: After Phase 2 (reuses the foundational inline editor T007) — No dependencies on other stories
+- **User Story 6 (P2)**: After Phase 2 (reuses the foundational dialog module T010) — No dependencies on other stories
+- **User Story 7 (P2)**: After Phase 2 (reuses the foundational dialog module T010 and the foundational drag & drop engine T008) — No dependencies on other stories
+- **User Story 8 (P2)**: After Phase 2 (reuses the foundational split-view module T009) — No dependencies on other stories
+- **User Story 9 (P3)**: After Phase 2 AND after US3 (T017–T019) — renders empty-state buttons wired to the addition flows
+- **User Story 10 (P3)**: After Phase 2 — No dependencies on other stories
+- **User Story 11 (P3)**: After US1 + US3 + US6 + US7 — verifies every write path goes through the single-owner formatting pipeline
+
+### Within Each User Story
+
+- Domain logic tests (Phase 2 and T023) are written FIRST and MUST FAIL before implementation
+- Implementation of each story follows its specification's acceptance scenarios
+- Story complete before moving to the next priority
+
+### Parallel Opportunities
+
+- All Phase 2 tasks marked [P] can run in parallel (T002, T003, T004, T007, T008, T009, T010, T011) once Phase 1 completes
+- Once Phase 2 completes, US1–US8 can be started by different developers in parallel — with the caveat that US1/US2/US3/US9 and US5/US8 all touch src/ui/board-renderer.ts, so sequential implementation in priority order avoids file conflicts
+- Within a story, pure domain tasks marked [P] can run in parallel
+
+---
+
+## Parallel Example: Phase 2 (Foundational)
+
+```bash
+# Launch all independent pure/adapter modules together:
+Task: "Implement the board-file module — src/domain/board-file.ts"
+Task: "Implement note templates — src/domain/templates.ts"
+Task: "Rework the grid model — src/domain/board-model.ts + src/domain/types.ts"
+Task: "Implement the inline editor — src/ui/inline-edit.ts"
+Task: "Implement the drag & drop engine — src/ui/drag-drop.ts"
+Task: "Implement the split view — src/ui/split-view.ts"
+Task: "Implement the confirmation dialogs — src/ui/dialogs.ts"
+Task: "Extend the English labels and styles — src/ui/en.ts + styles.css"
+```
+
+---
+
+## Implementation Strategy
+
+### MVP First (User Story 1 Only)
+
+1. Complete Phase 1: Setup
+2. Complete Phase 2: Foundational (CRITICAL — blocks all stories)
+3. Complete Phase 3: User Story 1 — story/epic/task/activity drag & drop
+4. **STOP and VALIDATE**: Test User Story 1 independently
+5. Deploy/demo if ready
+
+### Incremental Delivery
+
+1. Complete Setup + Foundational → Foundation ready
+2. Add US1 (drag & drop, stories + epics + tasks + activities) → Test → this is the MVP
+3. Add US2 (release move) + US3 (add objects) → Test → P1 complete (US4's Edit works here too)
+4. Add US4 (context menu) → Test → P1 surface complete; Rename/Duplicate/Delete actions complete with US5–US7
+5. Add US5–US8 (rename, delete, duplicate, split-view) → Test each → P2 complete
+6. Add US9–US11 (empty states, panning, formatting verification) → Test → P3 complete
+7. Polish phase → quickstart Q1–Q11 → release
+
+### Parallel Team Strategy
+
+With multiple developers:
+
+1. Team completes Phase 1 + Phase 2 together
+2. Once Phase 2 is done:
+   - Developer A: User Story 1 + User Story 2 (drag & drop)
+   - Developer B: User Story 3 + User Story 4 (additions + context menu)
+   - Developer C: User Story 5–US8 (rename, delete, duplicate, split-view) + US9–US11
+3. Stories complete and integrate independently — note the shared renderer (src/ui/board-renderer.ts) and sequence in priority order if files conflict
+
+---
+
+## Notes
+
+- [P] tasks = different files, no dependencies
+- [Story] label maps task to specific user story for traceability
+- Each user story is independently completable and testable
+- Domain logic tests (Phase 2: board-file, templates, board-model; Phase 9: duplicate) are written and FAIL before implementation
+- Commit per phase (one commit at each phase's checkpoint, after all of the phase's tasks are checked off)
+- Stop at any checkpoint to validate story independently
+- Avoid: vague tasks, same file conflicts, cross-story dependencies that break independence
+
+---
+
+## Appendix: data-model.md field citations
+
+- [E-01](#e-01) Board note: interleaved body list (display order) + user notes preserved byte-for-byte + usm-object flag validation — used by T002, T006, T022, T028
+- [E-02](#e-02) Story note: relations are wikilinks (epic/task/release required for placement; activity derived) + title cascade — used by T003, T005, T017, T021, T024
+- [E-03](#e-03) Release note: flag + no relations + body order = row order — used by T003, T004, T016, T019
+- [E-04](#e-04) Activity note: flag + no relations; order the header nesting (columns derive from epic notes) — used by T003, T004, T015
+- [E-05](#e-05) Task note: flag + `activity` parent relation + body order (epics linked after it) — used by T003, T004, T018
+- [E-06](#e-06) Epic note: flag + `task` parent relation; body order determines column order — used by T003, T004, T018, T013
+- [E-07](#e-07) Board link list: kind ('story'|'release'|'activity'|'task'|'epic'), targetPath, displayText, isBroken, index — used by T002, T004, T005, T012, T017, T028
+- [E-08](#e-08) Inline edit state — used by T007, T021
+- [E-09](#e-09) Drag session — used by T008, T012, T013, T014, T015, T016, T024
+- [E-10](#e-10) Duplicate naming — used by T023, T024
+- [R-01](#r-01) Split-view decision — used by T009, T020, T025
+- [R-06](#r-06) Delete semantics — used by T022
+- [R-07](#r-07) Context menu — used by T020
+- [R-14](#r-14) Space-panning — used by T027
+
+<!-- anchors -->
+<a id="e-01"></a><a id="e-02"></a><a id="e-03"></a><a id="e-04"></a><a id="e-05"></a><a id="e-06"></a><a id="e-07"></a><a id="e-08"></a><a id="e-09"></a><a id="e-10"></a><a id="r-01"></a><a id="r-06"></a><a id="r-07"></a><a id="r-14"></a>
