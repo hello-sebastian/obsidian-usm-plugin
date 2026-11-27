@@ -61,13 +61,13 @@ npm run e2e:verify
 - Connects over CDP, opens `Board.md` in the map view, runs the standard
   checks, and writes a machine-readable JSON report to
   `e2e/output/report.json` (plus a screenshot at `e2e/output/board.png`).
-- **Baseline for `Board.md`**: `taskColumns: 4` (the Part 1 contract — this
-  feature does not change it). A `status: "pass"` with `taskColumns: 4` and
-  exit `0` is the green state.
+- **Baseline for `Board.md`**: `taskColumns: 3` (the 003 hierarchy-note
+  fixture — `contracts/test-vault-structure.md`). A `status: "pass"` with
+  `taskColumns: 3` and exit `0` is the green state.
 - **Single-board precondition**: `e2e:verify` measures the board via global
   DOM queries, which sum every open board. Close any other board leaves
   (e.g. `boards/Test Board 2.md`) before running it — with multiple boards
-  open, the combined card count fails the `taskColumns: 4` baseline.
+  open, the combined card count fails the `taskColumns: 3` baseline.
 - Exit codes: `0` = pass, `1` = one or more checks failed, `2` = environment
   error before checks ran (CDP unreachable, build missing/outdated).
 
@@ -76,8 +76,9 @@ npm run e2e:verify
 The committed `test-vault/` holds two boards that coexist and each render its
 own structure independently (FR-003-009):
 
-- **`Board.md`** (root) — the Part 1 standard-verify target: `taskColumns: 4`,
-  8 cards. Unchanged by this feature.
+- **`Board.md`** (root) — the standard-verify target: `taskColumns: 3`, 8
+  cards, 3 release rows (`Unassigned` first, then `1.0 MVP`, `2.0`), 3
+  activity columns (`Onboarding`, `Logowanie`, `Unassigned`).
 - **`boards/Test Board 2.md`** — the extended board fixture, with its story
   notes `boards/T1.md`–`T8.md` (names distinct from the root `S1`–`S6` so the
   two boards never share notes). It renders 4 release sections (Unassigned

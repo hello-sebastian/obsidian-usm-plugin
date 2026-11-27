@@ -73,7 +73,7 @@ hint `(run npm run e2e:launch)`.
 The full workflow — environment preparation, standard checks, ad-hoc
 inspection, the manual-assist protocol, mobile emulation, and on-demand
 preview — is documented in the
-[`usm-e2e` skill](../.github/skills/usm-e2e/SKILL.md). The runnable end-to-end
+[`usm-e2e` skill](../.opencode/skills/usm-e2e/SKILL.md). The runnable end-to-end
 scenarios are in
 [`specs/002-e2e-test-env/quickstart.md`](../specs/002-e2e-test-env/quickstart.md).
 
