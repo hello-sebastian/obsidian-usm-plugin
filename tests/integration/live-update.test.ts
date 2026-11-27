@@ -187,14 +187,42 @@ const BOARD = 'board.md';
 const STORY = 'S1.md';
 const UNRELATED = 'Other.md';
 
+// Release notes linked in the board body (row order). The story can switch
+// between them by editing its `release` wikilink.
+const RELEASES = ['R1', 'R2', 'R3', 'R4', 'R5', 'R9'];
+
+const hierarchyNotes: Record<string, string> = {
+	'Activity.md': '---\nusm-object: activity\ntitle: Activity\n---\n',
+	'Task.md': '---\nusm-object: task\ntitle: Task\nactivity: "[[Activity]]"\n---\n',
+	'Epic.md': '---\nusm-object: epic\ntitle: Epic\ntask: "[[Task]]"\n---\n',
+	...Object.fromEntries(
+		RELEASES.map((name) => [
+			`${name}.md`,
+			`---\nusm-object: release\ntitle: ${name}\n---\n`,
+		]),
+	),
+};
+
 const boardContent = (links: string[]): string =>
-	['---', 'usm-board: true', 'usm-release-order: appearance', '---', ...links]
-		.join('\n');
+	[
+		'---',
+		'usm-board: true',
+		'---',
+		...RELEASES.map((name) => `- [[${name}]]`),
+		'- [[Activity]]',
+		'- [[Task]]',
+		'- [[Epic]]',
+		...links,
+	].join('\n');
 
 const storyContent = (release: string): string =>
-	['---', 'activity: Auth', 'task: Login', 'epic: Core', `release: ${release}`, '---', '# S1'].join(
-		'\n',
-	);
+	[
+		'---',
+		'epic: "[[Epic]]"',
+		`release: "[[${release}]]"`,
+		'---',
+		'# S1',
+	].join('\n');
 
 /** Build a vault + an opened board view rendering the map. */
 async function setupView(
@@ -205,6 +233,7 @@ async function setupView(
 		[BOARD]: boardContent(boardLinks),
 		[STORY]: storyContent(storyRelease),
 		[UNRELATED]: '# Unrelated note\n',
+		...hierarchyNotes,
 	});
 	const leaf = { app: vault.app };
 	// Debug mode is off in the test harness (T022 changed the constructor
@@ -220,6 +249,24 @@ async function setupView(
 
 const cardCount = (view: BoardView): number =>
 	view.contentEl.querySelectorAll('.usm-story-card').length;
+
+/** True when the story sits in a cell whose release key is `releaseKey`. */
+const storyInCell = (view: BoardView, releaseKey: string): boolean => {
+	const model = view.getModel();
+	if (model === null) {
+		return false;
+	}
+	for (const [key, entries] of model.cells) {
+		const parts = key.split('::');
+		if (
+			parts[3] === releaseKey &&
+			entries.some((entry) => entry.targetPath === STORY)
+		) {
+			return true;
+		}
+	}
+	return false;
+};
 
 // --- Tests ------------------------------------------------------------------
 
@@ -241,17 +288,18 @@ describe('T019 — event-driven live updates (FR-013, SC-005)', () => {
 		const { view, vault } = await setupView();
 		expect(view.getModel()).not.toBeNull();
 		expect(cardCount(view)).toBe(1);
-		expect(view.getModel()?.releases).toEqual(['R1']);
+		expect(storyInCell(view, 'r1')).toBe(true);
 
 		// Edit the story's release in the Markdown source.
 		vault.modify(STORY, storyContent('R2'));
 		vault.fire('changed', vault.file(STORY));
 
 		// Not yet — the update is debounced.
-		expect(view.getModel()?.releases).toEqual(['R1']);
+		expect(storyInCell(view, 'r2')).toBe(false);
 
 		vi.advanceTimersByTime(250);
-		expect(view.getModel()?.releases).toEqual(['R2']);
+		expect(storyInCell(view, 'r2')).toBe(true);
+		expect(storyInCell(view, 'r1')).toBe(false);
 	});
 
 	it('re-renders the map when the board file itself changes', async () => {
@@ -292,7 +340,7 @@ describe('T019 — event-driven live updates (FR-013, SC-005)', () => {
 		vi.advanceTimersByTime(250);
 		expect(renderSpy).toHaveBeenCalledTimes(1);
 		// The final state reflects the last edit.
-		expect(view.getModel()?.releases).toEqual(['R5']);
+		expect(storyInCell(view, 'r5')).toBe(true);
 	});
 
 	it('does not re-render when the map is not displayed', async () => {
@@ -317,7 +365,7 @@ describe('T019 — event-driven live updates (FR-013, SC-005)', () => {
 
 		// The debounce delay (250ms) is far below the 2s requirement.
 		vi.advanceTimersByTime(250);
-		expect(view.getModel()?.releases).toEqual(['R2']);
+		expect(storyInCell(view, 'r2')).toBe(true);
 		expect(250).toBeLessThan(2000);
 	});
 });
@@ -332,7 +380,7 @@ describe('T049 — read-only enforcement (FR-015, FR-017, FR-028, SC-004)', () =
 		vi.advanceTimersByTime(250);
 
 		expect(vault.writeSpy).not.toHaveBeenCalled();
-		expect(view.getModel()?.releases).toEqual(['R2']);
+		expect(storyInCell(view, 'r2')).toBe(true);
 	});
 
 	it('suppresses the native context menu on the map container', async () => {

@@ -188,6 +188,48 @@ export class Menu {
 	onHide(_cb: () => unknown): void {}
 }
 
+/**
+ * Minimal `Modal` (test-only). Mirrors the `Modal` surface the confirmation
+ * dialogs use: `setTitle`, open/close lifecycle (open renders onOpen, close
+ * calls onClose), and the contentEl the caller renders into.
+ */
+export class Modal {
+	app: AppLike;
+	containerEl: HTMLElement;
+	modalEl: HTMLElement;
+	titleEl: HTMLElement;
+	contentEl: HTMLElement;
+
+	constructor(app: AppLike) {
+		this.app = app;
+		this.containerEl = document.createElement('div');
+		this.modalEl = document.createElement('div');
+		this.titleEl = document.createElement('h2');
+		this.contentEl = document.createElement('div');
+		this.modalEl.appendChild(this.titleEl);
+		this.modalEl.appendChild(this.contentEl);
+		this.containerEl.appendChild(this.modalEl);
+	}
+
+	setTitle(title: string): this {
+		this.titleEl.textContent = title;
+		return this;
+	}
+
+	open(): void {
+		this.onOpen();
+		document.body.appendChild(this.containerEl);
+	}
+
+	close(): void {
+		this.onClose();
+		this.containerEl.remove();
+	}
+
+	onOpen(): void {}
+	onClose(): void {}
+}
+
 /** Placeholder classes for type-only imports that may not be elided. */
 export class App {}
 export class TFile {}

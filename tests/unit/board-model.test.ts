@@ -1,480 +1,255 @@
 /**
- * Unit tests for grid model building (T030, US2).
+ * Unit tests for the 003 grid model (T004).
  *
- * Covers `buildGridModel` from `src/domain/board-model.ts` against
- * in-memory story entries and the versioned fixtures (T028):
- * - column hierarchy (Activity → Task → Epic) in order of first appearance — FR-005
- * - row order (appearance and alphabetical) — FR-006
- * - `UNASSIGNED` key placement for missing attributes — FR-011
- * - case-insensitive value grouping (`Login` and `login` → same column) — spec edge case
- * - `cells` map key format and population — data-model.md E-06
- * - `unassigned` per-level flags — data-model.md E-06
+ * Columns are epic notes in body order (Activity→Task→Epic derived by
+ * consecutive grouping along the epic→task→activity chain); rows are
+ * release notes in body order, Unassigned first when a story lacks a
+ * release; stories render in the cell of their epic chain + release row.
+ * Stories with no/broken hierarchy render in the trailing Unassigned
+ * epic column; stories with a broken release render in the Unassigned
+ * release row (first).
  */
 import { describe, it, expect } from 'vitest';
 import { buildGridModel } from '../../src/domain/board-model';
-import {
-	readBoardConfig,
-	parseBoardEntries,
-} from '../../src/obsidian/board-parser';
-import { loadFixtureApp } from '../helpers/fixture-app';
 import { UNASSIGNED, cellKey } from '../../src/domain/types';
 import type {
-	BoardConfig,
-	StoryAttributes,
+	HierarchyNoteEntry,
 	StoryEntry,
 } from '../../src/domain/types';
 
-const APPEARANCE: BoardConfig = {
-	isBoard: true,
-	releaseRowOrder: 'appearance',
-	usmView: 'map',
-};
-const ALPHABETICAL: BoardConfig = {
-	isBoard: true,
-	releaseRowOrder: 'alphabetical',
-	usmView: 'map',
-};
+function makeHierarchy(
+	kind: HierarchyNoteEntry['kind'],
+	title: string,
+	path: string,
+	parentPath: string | null = null,
+): HierarchyNoteEntry {
+	return { kind, targetPath: path, title, key: title.trim().toLowerCase(), parentPath };
+}
 
-/** Build a story entry with sensible defaults (all attributes missing). */
-function entry(id: string, overrides: Partial<StoryEntry> = {}): StoryEntry {
+function story(id: string, options: {
+	title?: string;
+	epic?: string;
+	task?: string;
+	activity?: string;
+	release?: string;
+	broken?: boolean;
+}): StoryEntry {
+	const title = options.title ?? id;
 	return {
 		id,
-		targetPath: null,
-		linkText: id,
-		attributes: { activity: null, task: null, epic: null, release: null },
-		title: id,
-		isBroken: false,
-		...overrides,
+		targetPath: options.broken ? null : pathFor(id),
+		displayText: title,
+		title,
+		isBroken: options.broken === true,
+		attributes: {
+			epic: options.epic !== undefined ? { text: options.epic, linkPath: pathFor(options.epic) } : null,
+			task: options.task !== undefined ? { text: options.task, linkPath: pathFor(options.task) } : null,
+			activity: options.activity !== undefined ? { text: options.activity, linkPath: pathFor(options.activity) } : null,
+			release: options.release !== undefined ? { text: options.release, linkPath: pathFor(options.release) } : null,
+		},
 	};
 }
 
-/** Build a partial attribute set (missing fields stay `null`). */
-function attrs(partial: Partial<StoryAttributes>): StoryAttributes {
-	return {
-		activity: null,
-		task: null,
-		epic: null,
-		release: null,
-		...partial,
-	};
+// Every fixture lives in the same folder; paths are deterministic.
+function pathFor(name: string): string {
+	return `notes/${name}.md`;
 }
 
-describe('buildGridModel — column hierarchy (FR-005)', () => {
-	it('orders activities by first appearance', () => {
-		const model = buildGridModel(APPEARANCE, [
-			entry('e1', { attributes: attrs({ activity: { text: 'A2' } }) }),
-			entry('e2', { attributes: attrs({ activity: { text: 'A1' } }) }),
-			entry('e3', { attributes: attrs({ activity: { text: 'A2' } }) }),
-		]);
-		expect(model.activities.map((a) => a.activity)).toEqual(['A2', 'A1']);
+const ACTIVITY = [
+	makeHierarchy('activity', 'Onboarding', pathFor('Onboarding')),
+] as const;
+
+function fixtureTree(): HierarchyNoteEntry[] {
+	return [
+		makeHierarchy('release', 'v1.0', pathFor('v1.0')),
+		makeHierarchy('release', 'v2.0', pathFor('v2.0')),
+		makeHierarchy('activity', 'Onboarding', pathFor('Onboarding')),
+		makeHierarchy('task', 'Sign up', pathFor('Sign up'), pathFor('Onboarding')),
+		makeHierarchy('epic', 'Registration', pathFor('Registration'), pathFor('Sign up')),
+		makeHierarchy('epic', 'Login', pathFor('Login'), pathFor('Sign up')),
+		makeHierarchy('task', 'Billing', pathFor('Billing'), pathFor('Onboarding')),
+		makeHierarchy('epic', 'Invoicing', pathFor('Invoicing'), pathFor('Billing')),
+	];
+}
+
+describe('buildGridModel — column derivation', () => {
+	it('derives columns from epic notes in body order, consecutive-grouped by chain', () => {
+		const model = buildGridModel([], fixtureTree());
+		expect(model.activities.map((a) => a.activity)).toEqual(['Onboarding']);
+		expect(model.activities[0]?.tasks.map((t) => t.task)).toEqual(['Sign up', 'Billing']);
+		expect(model.activities[0]?.tasks[0]?.epics).toEqual(['Registration', 'Login']);
+		expect(model.activities[0]?.tasks[1]?.epics).toEqual(['Invoicing']);
 	});
 
-	it('orders tasks by first appearance within each activity', () => {
-		const model = buildGridModel(APPEARANCE, [
-			entry('e1', {
-				attributes: attrs({
-					activity: { text: 'A' },
-					task: { text: 'T2' },
-				}),
-			}),
-			entry('e2', {
-				attributes: attrs({
-					activity: { text: 'A' },
-					task: { text: 'T1' },
-				}),
-			}),
-			entry('e3', {
-				attributes: attrs({
-					activity: { text: 'B' },
-					task: { text: 'T1' },
-				}),
-			}),
-		]);
-		expect(model.activities[0]?.tasks.map((t) => t.task)).toEqual([
-			'T2',
-			'T1',
-		]);
-		expect(model.activities[1]?.tasks.map((t) => t.task)).toEqual(['T1']);
+	it('splits a task group when the chain changes', () => {
+		const tree = [
+			makeHierarchy('activity', 'A', pathFor('A')),
+			makeHierarchy('task', 'T1', pathFor('T1'), pathFor('A')),
+			makeHierarchy('task', 'T2', pathFor('T2'), pathFor('A')),
+			makeHierarchy('epic', 'E1', pathFor('E1'), pathFor('T1')),
+			makeHierarchy('epic', 'E2', pathFor('E2'), pathFor('T2')),
+			makeHierarchy('epic', 'E3', pathFor('E3'), pathFor('T1')),
+		];
+		const model = buildGridModel([], tree);
+		expect(model.activities[0]?.tasks.map((t) => t.task)).toEqual(['T1', 'T2', 'T1']);
+		expect(model.activities[0]?.tasks[0]?.epics).toEqual(['E1']);
+		expect(model.activities[0]?.tasks[1]?.epics).toEqual(['E2']);
+		expect(model.activities[0]?.tasks[2]?.epics).toEqual(['E3']);
 	});
 
-	it('orders epics by first appearance within each task', () => {
-		const model = buildGridModel(APPEARANCE, [
-			entry('e1', {
-				attributes: attrs({
-					activity: { text: 'A' },
-					task: { text: 'T' },
-					epic: { text: 'E2' },
-				}),
-			}),
-			entry('e2', {
-				attributes: attrs({
-					activity: { text: 'A' },
-					task: { text: 'T' },
-					epic: { text: 'E1' },
-				}),
-			}),
-		]);
-		expect(model.activities[0]?.tasks[0]?.epics).toEqual(['E2', 'E1']);
+	it('deduplicates the same epic note listed twice', () => {
+		const tree = [
+			makeHierarchy('activity', 'A', pathFor('A')),
+			makeHierarchy('task', 'T', pathFor('T'), pathFor('A')),
+			makeHierarchy('epic', 'E', pathFor('E'), pathFor('T')),
+			makeHierarchy('epic', 'E', pathFor('E'), pathFor('T')),
+		];
+		const model = buildGridModel([], tree);
+		expect(model.activities[0]?.tasks[0]?.epics).toEqual(['E']);
 	});
 
-	it('keeps the original casing of the first occurrence as the label', () => {
-		const model = buildGridModel(APPEARANCE, [
-			entry('e1', { attributes: attrs({ activity: { text: 'Login' } }) }),
-			entry('e2', { attributes: attrs({ activity: { text: 'login' } }) }),
-		]);
-		expect(model.activities).toHaveLength(1);
-		expect(model.activities[0]?.activity).toBe('Login');
-	});
-});
-
-describe('buildGridModel — release rows (FR-006)', () => {
-	it('orders rows by first appearance by default', () => {
-		const model = buildGridModel(APPEARANCE, [
-			entry('e1', { attributes: attrs({ release: { text: 'R2' } }) }),
-			entry('e2', { attributes: attrs({ release: { text: 'R1' } }) }),
-			entry('e3', { attributes: attrs({ release: { text: 'R2' } }) }),
-		]);
-		expect(model.releases).toEqual(['R2', 'R1']);
-	});
-
-	it('sorts rows alphabetically when configured', () => {
-		const model = buildGridModel(ALPHABETICAL, [
-			entry('e1', { attributes: attrs({ release: { text: 'R2' } }) }),
-			entry('e2', { attributes: attrs({ release: { text: 'R1' } }) }),
-			entry('e3', { attributes: attrs({ release: { text: 'R3' } }) }),
-		]);
-		expect(model.releases).toEqual(['R1', 'R2', 'R3']);
-	});
-
-	it('sorts alphabetically case-insensitively', () => {
-		const model = buildGridModel(ALPHABETICAL, [
-			entry('e1', { attributes: attrs({ release: { text: 'beta' } }) }),
-			entry('e2', { attributes: attrs({ release: { text: 'Alpha' } }) }),
-		]);
-		expect(model.releases).toEqual(['Alpha', 'beta']);
-	});
-
-	it('pins the Unassigned row to the end in alphabetical order', () => {
-		const model = buildGridModel(ALPHABETICAL, [
-			entry('e1', { attributes: attrs({ release: { text: 'B' } }) }),
-			entry('e2'),
-			entry('e3', { attributes: attrs({ release: { text: 'A' } }) }),
-		]);
-		expect(model.releases).toEqual(['A', 'B', UNASSIGNED]);
-	});
-
-	it('keeps appearance order (including Unassigned) in appearance mode', () => {
-		const model = buildGridModel(APPEARANCE, [
-			entry('e1'),
-			entry('e2', { attributes: attrs({ release: { text: 'B' } }) }),
-		]);
-		expect(model.releases).toEqual([UNASSIGNED, 'B']);
-	});
-});
-
-describe('buildGridModel — UNASSIGNED placement (FR-011)', () => {
-	it('maps a fully missing attribute set to UNASSIGNED at every level', () => {
-		const model = buildGridModel(APPEARANCE, [entry('e1')]);
+	it('resolves a broken parent to the Unassigned chain', () => {
+		const tree = [
+			makeHierarchy('epic', 'E', pathFor('E'), pathFor('MissingTask')),
+		];
+		const model = buildGridModel([], tree);
 		expect(model.activities[0]?.activity).toBe(UNASSIGNED);
 		expect(model.activities[0]?.tasks[0]?.task).toBe(UNASSIGNED);
-		expect(model.activities[0]?.tasks[0]?.epics).toEqual([UNASSIGNED]);
-		expect(model.releases).toEqual([UNASSIGNED]);
-		expect(model.cells.get(cellKey(UNASSIGNED, UNASSIGNED, UNASSIGNED, UNASSIGNED)))
-			?.toHaveLength(1);
+		expect(model.activities[0]?.tasks[0]?.epics).toEqual(['E']);
+	});
+});
+
+describe('buildGridModel — release rows', () => {
+	it('renders release notes in body order', () => {
+		const stories = [story('S1', { epic: 'Registration', release: 'v1.0' })];
+		const model = buildGridModel(stories, fixtureTree());
+		expect(model.releases).toContain('v1.0');
+		expect(model.releases).toContain('v2.0');
+		expect(model.releases.indexOf('v1.0')).toBeLessThan(model.releases.indexOf('v2.0'));
 	});
 
-	it('treats empty-string attribute values as missing', () => {
-		const model = buildGridModel(APPEARANCE, [
-			entry('e1', {
-				attributes: attrs({ activity: { text: '   ' } }),
-			}),
-		]);
-		expect(model.activities[0]?.activity).toBe(UNASSIGNED);
+	it('puts the Unassigned row first when a story lacks a release', () => {
+		const stories = [
+			story('S1', { epic: 'Registration', release: 'v1.0' }),
+			story('S2', { epic: 'Registration' }),
+		];
+		const model = buildGridModel(stories, fixtureTree());
+		expect(model.releases[0]).toBe(UNASSIGNED);
+		expect(model.unassigned.release).toBe(true);
+	});
+
+	it('omits the Unassigned row when every story has a release', () => {
+		const stories = [story('S1', { epic: 'Registration', release: 'v1.0' })];
+		const model = buildGridModel(stories, fixtureTree());
+		expect(model.releases).not.toContain(UNASSIGNED);
+		expect(model.unassigned.release).toBe(false);
+	});
+
+	it('deduplicates release notes listed twice', () => {
+		const tree = [
+			makeHierarchy('release', 'v1.0', pathFor('v1.0')),
+			makeHierarchy('release', 'v1.0', pathFor('v1.0')),
+		];
+		const model = buildGridModel([], tree);
+		expect(model.releases).toEqual(['v1.0']);
+	});
+});
+
+describe('buildGridModel — story placement', () => {
+	it('places a story in the cell of its epic chain and release', () => {
+		const stories = [story('S1', { epic: 'Registration', release: 'v1.0' })];
+		const model = buildGridModel(stories, fixtureTree());
+		const key = cellKey('onboarding', 'sign up', 'registration', 'v1.0');
+		expect(model.cells.get(key)?.map((s) => s.id)).toEqual(['S1']);
+	});
+
+	it('renders duplicates of a story as separate cards in cell order', () => {
+		const stories = [
+			story('S1a', { epic: 'Registration', release: 'v1.0' }),
+			story('S1b', { epic: 'Registration', release: 'v1.0' }),
+		];
+		const model = buildGridModel(stories, fixtureTree());
+		const key = cellKey('onboarding', 'sign up', 'registration', 'v1.0');
+		expect(model.cells.get(key)?.map((s) => s.id)).toEqual(['S1a', 'S1b']);
+	});
+
+	it('a broken story lands in the unassigned cell', () => {
+		const stories = [story('S1', { broken: true })];
+		const model = buildGridModel(stories, fixtureTree());
+		const key = cellKey(UNASSIGNED, UNASSIGNED, UNASSIGNED, UNASSIGNED);
+		expect(model.cells.get(key)?.map((s) => s.id)).toEqual(['S1']);
+		expect(model.unassigned.epic).toBe(true);
+		expect(model.unassigned.release).toBe(true);
+	});
+
+	it('a story with a missing release lands in the unassigned row', () => {
+		const stories = [story('S1', { epic: 'Registration' })];
+		const model = buildGridModel(stories, fixtureTree());
+		const key = cellKey('onboarding', 'sign up', 'registration', UNASSIGNED);
+		expect(model.cells.get(key)?.map((s) => s.id)).toEqual(['S1']);
+		expect(model.unassigned.release).toBe(true);
+	});
+
+	it('a story with a broken epic lands in the unassigned column', () => {
+		const stories = [story('S1', { epic: 'Ghost Epic', release: 'v1.0' })];
+		const model = buildGridModel(stories, fixtureTree());
+		const key = cellKey(UNASSIGNED, UNASSIGNED, UNASSIGNED, 'v1.0');
+		expect(model.cells.get(key)?.map((s) => s.id)).toEqual(['S1']);
+	});
+
+	it('a stored activity that mismatches the derived chain renders in the unassigned column', () => {
+		const stories = [
+			story('S1', { epic: 'Registration', activity: 'Billing', release: 'v1.0' }),
+		];
+		const model = buildGridModel(stories, fixtureTree());
+		const key = cellKey(UNASSIGNED, UNASSIGNED, UNASSIGNED, 'v1.0');
+		expect(model.cells.get(key)?.map((s) => s.id)).toEqual(['S1']);
 		expect(model.unassigned.activity).toBe(true);
 	});
 
-	it('sets the unassigned flag per level', () => {
-		const model = buildGridModel(APPEARANCE, [
-			// Missing activity only.
-			entry('e1', {
-				attributes: attrs({
-					task: { text: 'T' },
-					epic: { text: 'E' },
-					release: { text: 'R' },
-				}),
-			}),
-			// Missing release only.
-			entry('e2', {
-				attributes: attrs({
-					activity: { text: 'A' },
-					task: { text: 'T' },
-					epic: { text: 'E' },
-				}),
-			}),
-		]);
-		expect(model.unassigned).toEqual({
-			activity: true,
-			task: false,
-			epic: false,
-			release: true,
-		});
+	it('a stored task that mismatches the derived chain renders in the unassigned column', () => {
+		const stories = [
+			story('S1', { epic: 'Registration', task: 'Billing', release: 'v1.0' }),
+		];
+		const model = buildGridModel(stories, fixtureTree());
+		const key = cellKey(UNASSIGNED, UNASSIGNED, UNASSIGNED, 'v1.0');
+		expect(model.cells.get(key)?.map((s) => s.id)).toEqual(['S1']);
 	});
 
-	it('leaves all unassigned flags false when every attribute is present', () => {
-		const model = buildGridModel(APPEARANCE, [
-			entry('e1', {
-				attributes: attrs({
-					activity: { text: 'A' },
-					task: { text: 'T' },
-					epic: { text: 'E' },
-					release: { text: 'R' },
-				}),
-			}),
-		]);
-		expect(model.unassigned).toEqual({
-			activity: false,
-			task: false,
-			epic: false,
-			release: false,
-		});
+	it('a stored activity matching the derived chain renders in the column', () => {
+		const stories = [
+			story('S1', { epic: 'Registration', activity: 'Onboarding', release: 'v1.0' }),
+		];
+		const model = buildGridModel(stories, fixtureTree());
+		const key = cellKey('onboarding', 'sign up', 'registration', 'v1.0');
+		expect(model.cells.get(key)?.map((s) => s.id)).toEqual(['S1']);
 	});
 });
 
-describe('buildGridModel — case-insensitive grouping (spec edge case)', () => {
-	it('groups Login and login into a single activity column', () => {
-		const model = buildGridModel(APPEARANCE, [
-			entry('e1', { attributes: attrs({ activity: { text: 'Login' } }) }),
-			entry('e2', { attributes: attrs({ activity: { text: 'login' } }) }),
-		]);
-		expect(model.activities).toHaveLength(1);
-		// Both entries land in the same (normalized) cell key.
-		const key = cellKey(
-			'login',
-			UNASSIGNED,
-			UNASSIGNED,
-			UNASSIGNED,
+describe('buildGridModel — header links and flags', () => {
+	it('records header link paths for activity/task/epic/release notes', () => {
+		const stories = [story('S1', { epic: 'Registration', release: 'v1.0' })];
+		const model = buildGridModel(stories, fixtureTree());
+		expect(model.headerLinks.get('activity:onboarding')).toBe(pathFor('Onboarding'));
+		expect(model.headerLinks.get('task:sign up')).toBe(pathFor('Sign up'));
+		expect(model.headerLinks.get('epic:registration')).toBe(pathFor('Registration'));
+		expect(model.headerLinks.get('release:v1.0')).toBe(pathFor('v1.0'));
+	});
+
+	it('the unassigned column group appears only when a story lacks hierarchy', () => {
+		const withAssigned = buildGridModel(
+			[story('S1', { epic: 'Registration', release: 'v1.0' })],
+			fixtureTree(),
 		);
-		expect(model.cells.get(key)).toHaveLength(2);
-	});
+		expect(withAssigned.activities.map((a) => a.activity)).not.toContain(UNASSIGNED);
 
-	it('groups case variants at the task and epic levels', () => {
-		const model = buildGridModel(APPEARANCE, [
-			entry('e1', {
-				attributes: attrs({
-					activity: { text: 'A' },
-					task: { text: 'First Run' },
-					epic: { text: 'Epic A' },
-				}),
-			}),
-			entry('e2', {
-				attributes: attrs({
-					activity: { text: 'A' },
-					task: { text: 'first run' },
-					epic: { text: 'epic a' },
-				}),
-			}),
-		]);
-		expect(model.activities[0]?.tasks).toHaveLength(1);
-		expect(model.activities[0]?.tasks[0]?.epics).toHaveLength(1);
-	});
-
-	it('groups case- and whitespace-variant release values into one row', () => {
-		const model = buildGridModel(APPEARANCE, [
-			entry('e1', { attributes: attrs({ release: { text: '2.0' } }) }),
-			entry('e2', { attributes: attrs({ release: { text: ' 2.0 ' } }) }),
-		]);
-		expect(model.releases).toEqual(['2.0']);
-	});
-});
-
-describe('buildGridModel — cells map (data-model.md E-06)', () => {
-	it('uses the ${activity}::${task}::${epic}::${release} key format with normalized keys', () => {
-		const model = buildGridModel(APPEARANCE, [
-			entry('e1', {
-				attributes: attrs({
-					activity: { text: 'Act' },
-					task: { text: 'Task' },
-					epic: { text: 'Epic' },
-					release: { text: 'Rel' },
-				}),
-			}),
-		]);
-		expect(model.cells.size).toBe(1);
-		expect([...model.cells.keys()]).toEqual([
-			cellKey('act', 'task', 'epic', 'rel'),
-		]);
-	});
-
-	it('preserves entries in order of appearance within a cell', () => {
-		const attributes = attrs({
-			activity: { text: 'A' },
-			task: { text: 'T' },
-			epic: { text: 'E' },
-			release: { text: 'R' },
-		});
-		const model = buildGridModel(APPEARANCE, [
-			entry('e1', { attributes }),
-			entry('e2', { attributes }),
-			entry('e3', { attributes }),
-		]);
-		const bucket = model.cells.get(cellKey('a', 't', 'e', 'r'));
-		expect(bucket?.map((e) => e.id)).toEqual(['e1', 'e2', 'e3']);
-	});
-
-	it('keeps duplicate entries as separate cards in the same cell', () => {
-		const attributes = attrs({
-			activity: { text: 'A' },
-			task: { text: 'T' },
-			epic: { text: 'E' },
-			release: { text: 'R' },
-		});
-		const model = buildGridModel(APPEARANCE, [
-			entry('dup-1', { attributes }),
-			entry('dup-2', { attributes }),
-		]);
-		const bucket = model.cells.get(cellKey('a', 't', 'e', 'r'));
-		expect(bucket).toHaveLength(2);
-		expect(bucket?.[0]?.id).toBe('dup-1');
-		expect(bucket?.[1]?.id).toBe('dup-2');
-	});
-
-	it('places entries differing in one attribute into different cells', () => {
-		const model = buildGridModel(APPEARANCE, [
-			entry('e1', {
-				attributes: attrs({
-					activity: { text: 'A' },
-					task: { text: 'T' },
-					epic: { text: 'E' },
-					release: { text: 'R1' },
-				}),
-			}),
-			entry('e2', {
-				attributes: attrs({
-					activity: { text: 'A' },
-					task: { text: 'T' },
-					epic: { text: 'E' },
-					release: { text: 'R2' },
-				}),
-			}),
-		]);
-		expect(model.cells.size).toBe(2);
-		expect(model.cells.has(cellKey('a', 't', 'e', 'r1'))).toBe(true);
-		expect(model.cells.has(cellKey('a', 't', 'e', 'r2'))).toBe(true);
-	});
-
-	it('returns an empty model for an empty entry list', () => {
-		const model = buildGridModel(APPEARANCE, []);
-		expect(model.activities).toEqual([]);
-		expect(model.releases).toEqual([]);
-		expect(model.cells.size).toBe(0);
-		expect(model.unassigned).toEqual({
-			activity: false,
-			task: false,
-			epic: false,
-			release: false,
-		});
-	});
-});
-
-describe('buildGridModel — fixture board (T028)', () => {
-	it('builds the expected grid from the fixture board (SC-002)', () => {
-		const { app, file } = loadFixtureApp();
-		const config = readBoardConfig(app, file('board.md'));
-		const entries = parseBoardEntries(app, file('board.md'));
-		const model = buildGridModel(config, entries);
-
-		// Activities in first-appearance order: S1 (Onboarding), S3 (missing),
-		// S4 (Logowanie).
-		expect(model.activities.map((a) => a.activity)).toEqual([
-			'Onboarding',
-			UNASSIGNED,
-			'Logowanie',
-		]);
-
-		// Onboarding → single task "First run" (S1, S2, S5, S6 group
-		// case-insensitively) with epics in first-appearance order:
-		// "Onboarding flow" (S1) then UNASSIGNED (S2).
-		const onboarding = model.activities[0];
-		expect(onboarding?.tasks.map((t) => t.task)).toEqual(['First run']);
-		expect(onboarding?.tasks[0]?.epics).toEqual(['Onboarding flow', UNASSIGNED]);
-
-		// The Unassigned activity group holds S3 + the broken link (fully
-		// unassigned) and S5 (missing activity, but task/epic present).
-		const unassignedGroup = model.activities[1];
-		expect(unassignedGroup?.tasks.map((t) => t.task)).toEqual([
-			UNASSIGNED,
-			'first run',
-		]);
-		expect(unassignedGroup?.tasks[0]?.epics).toEqual([UNASSIGNED]);
-		expect(unassignedGroup?.tasks[1]?.epics).toEqual(['Onboarding flow']);
-
-		// Logowanie → task "Login" → epic "Auth" (Polish field names, S4).
-		const logowanie = model.activities[2];
-		expect(logowanie?.tasks.map((t) => t.task)).toEqual(['Login']);
-		expect(logowanie?.tasks[0]?.epics).toEqual(['Auth']);
-
-		// Release rows in first-appearance order: "1.0 MVP" (S1), UNASSIGNED
-		// (S3, which appears before S4's "2.0"), "2.0" (S4).
-		expect(model.releases).toEqual(['1.0 MVP', UNASSIGNED, '2.0']);
-
-		// Every level has at least one unassigned story.
-		expect(model.unassigned).toEqual({
-			activity: true,
-			task: true,
-			epic: true,
-			release: true,
-		});
-
-		// Cell population: 8 entries across 6 cells.
-		expect(model.cells.size).toBe(6);
-		const total = [...model.cells.values()].reduce(
-			(sum, bucket) => sum + bucket.length,
-			0,
+		const withUnassigned = buildGridModel(
+			[story('S1', { epic: 'Ghost Epic', release: 'v1.0' })],
+			fixtureTree(),
 		);
-		expect(total).toBe(8);
-
-		// S1 + its duplicate share one cell (FR-018).
-		const s1Cell = model.cells.get(
-			cellKey('onboarding', 'first run', 'onboarding flow', '1.0 mvp'),
-		);
-		expect(s1Cell).toHaveLength(2);
-		expect(s1Cell?.map((e) => e.linkText)).toEqual([
-			'S1',
-			'Create first board (duplicate)',
-		]);
-
-		// S2: missing epic → UNASSIGNED epic under Onboarding / First run.
-		expect(
-			model.cells.get(
-				cellKey('onboarding', 'first run', UNASSIGNED, '1.0 mvp'),
-			),
-		)?.toHaveLength(1);
-
-		// S3 (no frontmatter) + the broken link share the fully unassigned cell.
-		const fullyUnassigned = model.cells.get(
-			cellKey(UNASSIGNED, UNASSIGNED, UNASSIGNED, UNASSIGNED),
-		);
-		expect(fullyUnassigned).toHaveLength(2);
-		expect(fullyUnassigned?.some((e) => e.isBroken)).toBe(true);
-
-		// S4: Polish attributes resolve to their own column group.
-		expect(
-			model.cells.get(cellKey('logowanie', 'login', 'auth', '2.0')),
-		)?.toHaveLength(1);
-
-		// S5: missing activity → UNASSIGNED group, but the task/epic values
-		// still group case-insensitively with S1's.
-		expect(
-			model.cells.get(
-				cellKey(UNASSIGNED, 'first run', 'onboarding flow', '2.0'),
-			),
-		)?.toHaveLength(1);
-
-		// S6: missing release → UNASSIGNED row, activity groups with S1's.
-		expect(
-			model.cells.get(
-				cellKey('onboarding', 'first run', 'onboarding flow', UNASSIGNED),
-			),
-		)?.toHaveLength(1);
+		const last = withUnassigned.activities[withUnassigned.activities.length - 1];
+		expect(last?.activity).toBe(UNASSIGNED);
+		expect(last?.tasks[0]?.task).toBe(UNASSIGNED);
+		expect(last?.tasks[0]?.epics).toEqual([UNASSIGNED]);
 	});
 });

@@ -2,15 +2,16 @@
  * Integration tests for the full data pipeline (T032, US5).
  *
  * Exercises the complete pipeline end to end — board file →
- * `readBoardConfig` + `parseBoardEntries` (which reads each story's
- * attributes via `readStoryAttributes` and resolves titles) →
- * `buildGridModel` — against the versioned fixtures (T028) and in-memory
- * notes:
- * - stories with missing attributes land in `UNASSIGNED` cells at the
- *   correct level — FR-011
+ * `parseBoardEntries` (which resolves hierarchy notes, their chains and
+ * per-story attributes/titles) → `buildGridModel` — against the versioned
+ * fixtures (T028) and in-memory notes:
+ * - stories with missing attributes land in the correct cells — FR-011
  * - broken links produce `isBroken` entries with the correct grid position
  *   — FR-018 edge case
  * - stories with no frontmatter are fully unassigned — FR-011
+ * - hierarchy notes drive the structure (columns from epic chains, rows
+ *   from release notes — body order, Unassigned first when needed) —
+ *   FR-004/FR-005/FR-006
  * - the resulting `GridModel` matches the expected structure (cell keys,
  *   order, unassigned flags) — SC-002, SC-003
  *
@@ -18,10 +19,7 @@
  * `metadataCache` from plain-Markdown notes (research R-02, R-13).
  */
 import { describe, it, expect } from 'vitest';
-import {
-	readBoardConfig,
-	parseBoardEntries,
-} from '../../src/obsidian/board-parser';
+import { parseBoardEntries } from '../../src/obsidian/board-parser';
 import { buildGridModel } from '../../src/domain/board-model';
 import {
 	loadFixtureApp,
@@ -29,67 +27,58 @@ import {
 	type FixtureApp,
 } from '../helpers/fixture-app';
 import { UNASSIGNED, cellKey } from '../../src/domain/types';
-import type { BoardConfig, GridModel, StoryEntry } from '../../src/domain/types';
+import type { GridModel, StoryEntry } from '../../src/domain/types';
 
 /**
  * Run the complete data pipeline for a board file:
- * config → entries (with per-story attributes + titles) → grid model.
+ * entries (with per-story attributes + titles) → grid model.
  */
 function runPipeline(fixture: FixtureApp, boardPath: string): {
-	config: BoardConfig;
 	entries: StoryEntry[];
 	model: GridModel;
 } {
 	const boardFile = fixture.file(boardPath);
-	const config = readBoardConfig(fixture.app, boardFile);
-	const entries = parseBoardEntries(fixture.app, boardFile);
-	const model = buildGridModel(config, entries);
-	return { config, entries, model };
+	const parsed = parseBoardEntries(fixture.app, boardFile);
+	const model = buildGridModel(parsed.stories, parsed.hierarchy);
+	return { entries: parsed.stories, model };
 }
 
 describe('pipeline — fixture board end to end (SC-002, SC-003)', () => {
-	it('parses the board config from the fixture frontmatter (FR-001, FR-006)', () => {
-		const { config } = runPipeline(loadFixtureApp(), 'board.md');
-		expect(config).toEqual({
-			isBoard: true,
-			releaseRowOrder: 'appearance',
-			usmView: 'map',
-		});
-	});
-
-	it('produces one entry per wikilink occurrence, in order (FR-003, FR-018)', () => {
+	it('produces one entry per story link occurrence, in order (FR-003, FR-018)', () => {
 		const { entries } = runPipeline(loadFixtureApp(), 'board.md');
+		// The fixture board body links 14 notes: 6 hierarchy + 8 story
+		// occurrences (S1 appears twice).
 		expect(entries).toHaveLength(8);
 		expect(entries.map((e) => e.id)).toEqual([
-			'board.md::0',
-			'board.md::1',
-			'board.md::2',
-			'board.md::3',
-			'board.md::4',
-			'board.md::5',
 			'board.md::6',
 			'board.md::7',
+			'board.md::8',
+			'board.md::9',
+			'board.md::10',
+			'board.md::11',
+			'board.md::12',
+			'board.md::13',
 		]);
 	});
 
 	it('resolves each story\'s attributes and title through the pipeline (FR-004, FR-009, FR-012)', () => {
 		const { entries } = runPipeline(loadFixtureApp(), 'board.md');
-		// S1 — complete story, English field names, wikilink epic value.
+		// S1 — complete story, English field names, wikilink relations.
 		expect(entries[0]?.attributes).toEqual({
-			activity: { text: 'Onboarding' },
-			task: { text: 'First run' },
-			epic: { text: 'Onboarding flow' },
-			release: { text: '1.0 MVP' },
+			activity: null,
+			task: { text: 'Sign up', linkPath: 'Sign up.md' },
+			epic: { text: 'Registration', linkPath: 'Registration.md' },
+			release: { text: 'v1.0', linkPath: 'v1.0.md' },
 		});
 		expect(entries[0]?.title).toBe('Create first board');
 		// S4 — Polish field names normalize onto the same canonical axes.
 		expect(entries[3]?.attributes).toEqual({
-			activity: { text: 'Logowanie' },
-			task: { text: 'Login' },
-			epic: { text: 'Auth' },
-			release: { text: '2.0' },
+			activity: { text: 'Onboarding', linkPath: 'Onboarding.md' },
+			task: { text: 'Sign up', linkPath: 'Sign up.md' },
+			epic: { text: 'Registration', linkPath: 'Registration.md' },
+			release: { text: 'v1.0', linkPath: 'v1.0.md' },
 		});
-		expect(entries[3]?.title).toBe('Historia po polsku');
+		expect(entries[3]?.title).toBe('Polish story');
 		// S3 — no frontmatter → all attributes null, title falls back to
 		// the file name (FR-009 cascade, step 4).
 		expect(entries[2]?.attributes).toEqual({
@@ -101,33 +90,25 @@ describe('pipeline — fixture board end to end (SC-002, SC-003)', () => {
 		expect(entries[2]?.title).toBe('S3');
 	});
 
-	it('builds the expected GridModel structure (cell keys, order, flags)', () => {
+	it('builds the expected GridModel structure (columns from epic chains, rows from release notes)', () => {
 		const { model } = runPipeline(loadFixtureApp(), 'board.md');
 
-		// Column hierarchy in first-appearance order (FR-005).
-		expect(model.activities.map((a) => a.activity)).toEqual([
-			'Onboarding',
-			UNASSIGNED,
-			'Logowanie',
-		]);
-		expect(model.activities[0]?.tasks.map((t) => t.task)).toEqual([
-			'First run',
-		]);
+		// Columns: epic notes in body order, consecutive-grouped by their
+		// derived chain (Registration + Login share Sign up under Onboarding).
+		expect(model.activities).toHaveLength(2);
+		expect(model.activities[0]?.activity).toBe('Onboarding');
+		expect(model.activities[0]?.tasks.map((t) => t.task)).toEqual(['Sign up']);
 		expect(model.activities[0]?.tasks[0]?.epics).toEqual([
-			'Onboarding flow',
-			UNASSIGNED,
+			'Registration',
+			'Login',
 		]);
-		expect(model.activities[1]?.tasks.map((t) => t.task)).toEqual([
-			UNASSIGNED,
-			'first run',
-		]);
+		// Trailing Unassigned epic column (broken-chain/ghost-story cells).
+		expect(model.activities[1]?.activity).toBe(UNASSIGNED);
 		expect(model.activities[1]?.tasks[0]?.epics).toEqual([UNASSIGNED]);
-		expect(model.activities[1]?.tasks[1]?.epics).toEqual(['Onboarding flow']);
-		expect(model.activities[2]?.tasks.map((t) => t.task)).toEqual(['Login']);
-		expect(model.activities[2]?.tasks[0]?.epics).toEqual(['Auth']);
 
-		// Release rows in first-appearance order (FR-006).
-		expect(model.releases).toEqual(['1.0 MVP', UNASSIGNED, '2.0']);
+		// Release rows: Unassigned first (S3/S5/Missing lack a release),
+		// then body order.
+		expect(model.releases).toEqual([UNASSIGNED, 'v1.0', 'v2.0']);
 
 		// Every level has an "Unassigned" section (FR-011).
 		expect(model.unassigned).toEqual({
@@ -137,40 +118,43 @@ describe('pipeline — fixture board end to end (SC-002, SC-003)', () => {
 			release: true,
 		});
 
-		// Exactly the six expected cells, holding all 8 entries.
+		// The expected cells, holding all 8 entries.
 		expect([...model.cells.keys()].sort()).toEqual(
 			[
-				cellKey('onboarding', 'first run', 'onboarding flow', '1.0 mvp'),
-				cellKey('onboarding', 'first run', 'onboarding flow', UNASSIGNED),
-				cellKey('onboarding', 'first run', UNASSIGNED, '1.0 mvp'),
-				cellKey(UNASSIGNED, 'first run', 'onboarding flow', '2.0'),
+				cellKey('onboarding', 'sign up', 'registration', 'v1.0'),
+				cellKey('onboarding', 'sign up', 'login', UNASSIGNED),
+				cellKey(UNASSIGNED, UNASSIGNED, UNASSIGNED, 'v1.0'),
 				cellKey(UNASSIGNED, UNASSIGNED, UNASSIGNED, UNASSIGNED),
-				cellKey('logowanie', 'login', 'auth', '2.0'),
 			].sort(),
 		);
-		const total = [...model.cells.values()].reduce(
-			(sum, bucket) => sum + bucket.length,
-			0,
-		);
+		let total = 0;
+		for (const bucket of model.cells.values()) {
+			total += bucket.length;
+		}
 		expect(total).toBe(8);
 
-		// The fixture's wikilink attribute values ([[Onboarding flow]],
-		// [[Auth]]) do not resolve to fixture notes → no clickable headers.
-		expect(model.headerLinks.size).toBe(0);
+		// Header links resolve by hierarchy-note key (FR-007).
+		expect(model.headerLinks.size).toBe(6);
+		expect(model.headerLinks.get('epic:registration')).toBe('Registration.md');
+		expect(model.headerLinks.get('release:v1.0')).toBe('v1.0.md');
+		expect(model.headerLinks.get('task:sign up')).toBe('Sign up.md');
 	});
 
 	it('keeps the duplicate S1 link as a separate entry in the same cell (FR-018)', () => {
 		const { model, entries } = runPipeline(loadFixtureApp(), 'board.md');
 		const cell = model.cells.get(
-			cellKey('onboarding', 'first run', 'onboarding flow', '1.0 mvp'),
+			cellKey('onboarding', 'sign up', 'registration', 'v1.0'),
 		);
-		expect(cell).toHaveLength(2);
+		// S1, S4 and the duplicate S1 all share the same cell.
+		expect(cell).toHaveLength(3);
 		expect(cell?.map((e) => e.id)).toEqual([
 			entries[0]?.id,
+			entries[3]?.id,
 			entries[6]?.id,
 		]);
-		expect(cell?.map((e) => e.linkText)).toEqual([
+		expect(cell?.map((e) => e.displayText)).toEqual([
 			'S1',
+			'S4',
 			'Create first board (duplicate)',
 		]);
 	});
@@ -180,53 +164,50 @@ describe('pipeline — fixture board end to end (SC-002, SC-003)', () => {
 		// attributes at each level, no frontmatter, duplicates, and a
 		// broken link. The pipeline must complete and place every entry.
 		const { entries, model } = runPipeline(loadFixtureApp(), 'board.md');
-		const placed = [...model.cells.values()].reduce(
-			(sum, bucket) => sum + bucket.length,
-			0,
-		);
+		let placed = 0;
+		for (const bucket of model.cells.values()) {
+			placed += bucket.length;
+		}
 		expect(placed).toBe(entries.length);
 	});
 });
 
 describe('pipeline — missing attributes land in UNASSIGNED cells (FR-011)', () => {
-	it('places S2 (missing epic) in the UNASSIGNED epic cell only', () => {
+	it('places S2 (missing epic) in the trailing unassigned epic cell of the v1.0 row', () => {
 		const { model, entries } = runPipeline(loadFixtureApp(), 'board.md');
 		const s2 = entries[1];
 		const cell = model.cells.get(
-			cellKey('onboarding', 'first run', UNASSIGNED, '1.0 mvp'),
+			cellKey(UNASSIGNED, UNASSIGNED, UNASSIGNED, 'v1.0'),
 		);
-		expect(cell).toHaveLength(1);
-		expect(cell?.[0]?.id).toBe(s2?.id);
-		// The other three levels are assigned.
-		expect(s2?.attributes.activity?.text).toBe('Onboarding');
-		expect(s2?.attributes.task?.text).toBe('First run');
-		expect(s2?.attributes.epic).toBeNull();
-		expect(s2?.attributes.release?.text).toBe('1.0 MVP');
+		expect(cell?.some((e) => e.id === s2?.id)).toBe(true);
+		expect(s2?.attributes).toEqual({
+			activity: null,
+			task: null,
+			epic: null,
+			release: { text: 'v1.0', linkPath: 'v1.0.md' },
+		});
 	});
 
-	it('places S5 (missing activity) in the UNASSIGNED activity group', () => {
+	it('places S5 (missing release) in the UNASSIGNED release row', () => {
 		const { model, entries } = runPipeline(loadFixtureApp(), 'board.md');
 		const s5 = entries[4];
 		const cell = model.cells.get(
-			cellKey(UNASSIGNED, 'first run', 'onboarding flow', '2.0'),
+			cellKey('onboarding', 'sign up', 'login', UNASSIGNED),
 		);
 		expect(cell).toHaveLength(1);
 		expect(cell?.[0]?.id).toBe(s5?.id);
-		expect(s5?.attributes.activity).toBeNull();
-		// Task/epic still group case-insensitively with S1's values.
-		expect(s5?.attributes.task?.text).toBe('first run');
-		expect(s5?.attributes.epic?.text).toBe('Onboarding flow');
+		expect(s5?.attributes.release).toBeNull();
 	});
 
-	it('places S6 (missing release) in the UNASSIGNED row', () => {
+	it('places S6 (broken epic link) in the trailing unassigned epic cell of the v1.0 row', () => {
 		const { model, entries } = runPipeline(loadFixtureApp(), 'board.md');
 		const s6 = entries[5];
 		const cell = model.cells.get(
-			cellKey('onboarding', 'first run', 'onboarding flow', UNASSIGNED),
+			cellKey(UNASSIGNED, UNASSIGNED, UNASSIGNED, 'v1.0'),
 		);
-		expect(cell).toHaveLength(1);
-		expect(cell?.[0]?.id).toBe(s6?.id);
-		expect(s6?.attributes.release).toBeNull();
+		expect(cell?.some((e) => e.id === s6?.id)).toBe(true);
+		// The broken epic degrades to an inert label with no linkPath.
+		expect(s6?.attributes.epic).toEqual({ text: 'Ghost epic' });
 	});
 });
 
@@ -237,7 +218,7 @@ describe('pipeline — broken links (FR-018 edge case)', () => {
 		expect(broken?.isBroken).toBe(true);
 		expect(broken?.targetPath).toBeNull();
 		// The link text is kept as the placeholder card's title.
-		expect(broken?.linkText).toBe('Missing story');
+		expect(broken?.displayText).toBe('Missing story');
 		expect(broken?.title).toBe('Missing story');
 		expect(broken?.attributes).toEqual({
 			activity: null,
@@ -278,29 +259,63 @@ describe('pipeline — no frontmatter (FR-011)', () => {
 	});
 });
 
-describe('pipeline — release row ordering through the full pipeline (FR-006)', () => {
-	it('sorts rows alphabetically and pins Unassigned last', () => {
+describe('pipeline — release rows derive from the release notes in body order (FR-006)', () => {
+	it('pins Unassigned first when any story lacks a release, then body order', () => {
 		const fixture = buildAppFromContents({
 			'b.md': [
 				'---',
 				'usm-board: true',
-				'usm-release-order: alphabetical',
 				'---',
 				'',
+				'- [[R2]]',
+				'- [[R1]]',
 				'- [[A]]',
 				'- [[B]]',
 				'- [[C]]',
-				'- [[D]]',
 			].join('\n'),
-			'A.md': '---\nrelease: "2.0"\n---\n',
-			'B.md': '---\nrelease: "1.0 MVP"\n---\n',
+			'R2.md': '---\nusm-object: release\ntitle: R2\n---\n',
+			'R1.md': '---\nusm-object: release\ntitle: R1\n---\n',
+			'A.md': '---\nrelease: "[[R2]]"\n---\n',
+			'B.md': '---\nrelease: "[[R1]]"\n---\n',
 			'C.md': 'No frontmatter at all.\n',
-			'D.md': '---\nrelease: "1.5"\n---\n',
 		});
-		const { config, model } = runPipeline(fixture, 'b.md');
-		expect(config.releaseRowOrder).toBe('alphabetical');
-		// Appearance order would be: 2.0, 1.0 MVP, UNASSIGNED, 1.5.
-		expect(model.releases).toEqual(['1.0 MVP', '1.5', '2.0', UNASSIGNED]);
+		const { model } = runPipeline(fixture, 'b.md');
+		// Body order: R2, R1. C lacks a release → Unassigned first.
+		expect(model.releases).toEqual([UNASSIGNED, 'R2', 'R1']);
+	});
+});
+
+describe('pipeline — hierarchy drives the structure (FR-004/FR-005)', () => {
+	it('renders an epic with a broken chain in the trailing unassigned epic column', () => {
+		const fixture = buildAppFromContents({
+			'b.md': [
+				'---',
+				'usm-board: true',
+				'---',
+				'',
+				'- [[Activity]]',
+				'- [[Broken epic]]',
+				'- [[Healthy task]]',
+				'- [[Healthy epic]]',
+				'- [[S1]]',
+			].join('\n'),
+			'Activity.md': '---\nusm-object: activity\ntitle: Activity\n---\n',
+			// Missing its task parent ([[Missing task]] does not exist).
+			'Broken epic.md': '---\nusm-object: epic\ntitle: Broken epic\ntask: "[[Missing task]]"\n---\n',
+			'Healthy task.md': '---\nusm-object: task\ntitle: Healthy task\nactivity: "[[Activity]]"\n---\n',
+			'Healthy epic.md': '---\nusm-object: epic\ntitle: Healthy epic\ntask: "[[Healthy task]]"\n---\n',
+			'S1.md': '---\nepic: "[[Healthy epic]]"\n---\n',
+		});
+		const { model } = runPipeline(fixture, 'b.md');
+		// The broken-chain epic contributes no own column and cannot host
+		// its story; the healthy epic renders as a normal column.
+		const allTaskEpics = model.activities.flatMap((a) =>
+			a.tasks.flatMap((t) => t.epics),
+		);
+		expect(allTaskEpics).toContain('Healthy epic');
+		expect(allTaskEpics).toContain('Broken epic'); // trailing unassigned column
+		// S1 is keyed by the healthy epic's chain.
+		expect(model.activities[0]?.activity).toBe('Activity');
 	});
 });
 
@@ -308,12 +323,16 @@ describe('pipeline — board file is the single source of truth (FR-003)', () =>
 	it('excludes stories not linked from the board', () => {
 		const fixture = buildAppFromContents({
 			'b.md': '---\nusm-board: true\n---\n\n- [[A]]\n',
-			'A.md': '---\nactivity: Alpha\n---\n',
-			'B.md': '---\nactivity: Beta\n---\n',
+			'A.md': '---\nrelease: "[[A]]"\n---\n',
+			'B.md': '---\nrelease: "[[A]]"\n---\n',
 		});
 		const { entries, model } = runPipeline(fixture, 'b.md');
 		expect(entries).toHaveLength(1);
 		expect(entries[0]?.targetPath).toBe('A.md');
-		expect(model.activities.map((a) => a.activity)).toEqual(['Alpha']);
+		let placed = 0;
+		for (const bucket of model.cells.values()) {
+			placed += bucket.length;
+		}
+		expect(placed).toBe(1);
 	});
 });

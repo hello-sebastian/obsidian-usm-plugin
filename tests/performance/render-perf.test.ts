@@ -9,6 +9,11 @@
  *   (dev-only dependency, plan.md Technical Context);
  * - **story card count** — every entry must render exactly one card.
  *
+ * The board is built as hierarchy notes (20 activities → 80 tasks → 160
+ * epics, each with a `parentPath` resolved by the parser shape) with 15
+ * release notes and 30000 stories placed through the epic/release
+ * wikilink relations — the same shape the production parser produces.
+ *
  * Baseline thresholds are recorded in `baseline.json` on the first passing
  * run and enforced on subsequent runs: a measurement that exceeds the
  * baseline by more than 20% fails the suite. Each measurement is the
@@ -25,7 +30,8 @@ import { fileURLToPath } from 'node:url';
 import { buildGridModel } from '../../src/domain/board-model';
 import { BoardRenderer } from '../../src/ui/board-renderer';
 import { patchHTMLElement } from '../helpers/dom-patch';
-import type { BoardConfig, GridModel, StoryEntry } from '../../src/domain/types';
+import { normalizeKey } from '../../src/domain/types';
+import type { GridModel, HierarchyNoteEntry, StoryEntry } from '../../src/domain/types';
 
 // Defined board size (T034): the task requires ≥ 10 columns × ≥ 5 rows ×
 // ≥ 50 stories. We scale well beyond that minimum so the measured timings
@@ -40,8 +46,6 @@ const STORY_COUNT = 30000;
 
 const COLUMN_COUNT = ACTIVITY_COUNT * TASKS_PER_ACTIVITY * EPICS_PER_TASK;
 
-const CONFIG: BoardConfig = { isBoard: true, releaseRowOrder: 'appearance', usmView: 'map' };
-
 const BASELINE_PATH = join(
 	dirname(fileURLToPath(import.meta.url)),
 	'baseline.json',
@@ -55,24 +59,84 @@ interface Baseline {
 	renderMs: number;
 }
 
+/**
+ * Build the hierarchy notes in body order: releases first (row order),
+ * then the activity→task→epic chains (column order). Every note is keyed by
+ * its normalized title and carries the parentPath resolved through the
+ * parser's shape.
+ */
+function buildHierarchy(): HierarchyNoteEntry[] {
+	const hierarchy: HierarchyNoteEntry[] = [];
+
+	for (let r = 0; r < RELEASE_COUNT; r++) {
+		const title = `Release ${r}`;
+		hierarchy.push({
+			kind: 'release',
+			targetPath: `Rel${r}.md`,
+			title,
+			key: normalizeKey(title),
+			parentPath: null,
+		});
+	}
+	for (let a = 0; a < ACTIVITY_COUNT; a++) {
+		const activityTitle = `Activity ${a}`;
+		hierarchy.push({
+			kind: 'activity',
+			targetPath: `Activity${a}.md`,
+			title: activityTitle,
+			key: normalizeKey(activityTitle),
+			parentPath: null,
+		});
+		for (let t = 0; t < TASKS_PER_ACTIVITY; t++) {
+			const taskTitle = `Task ${a}-${t}`;
+			hierarchy.push({
+				kind: 'task',
+				targetPath: `Task${a}-${t}.md`,
+				title: taskTitle,
+				key: normalizeKey(taskTitle),
+				parentPath: `Activity${a}.md`,
+			});
+			for (let e = 0; e < EPICS_PER_TASK; e++) {
+				const epicTitle = `Epic ${a}-${t}-${e}`;
+				hierarchy.push({
+					kind: 'epic',
+					targetPath: `Epic${a}-${t}-${e}.md`,
+					title: epicTitle,
+					key: normalizeKey(epicTitle),
+					parentPath: `Task${a}-${t}.md`,
+				});
+			}
+		}
+	}
+	return hierarchy;
+}
+
 /** Build the story entries spread across the full grid. */
 function buildEntries(): StoryEntry[] {
 	const entries: StoryEntry[] = [];
 	for (let i = 0; i < STORY_COUNT; i++) {
 		const activity = i % ACTIVITY_COUNT;
 		const task = Math.floor(i / ACTIVITY_COUNT) % TASKS_PER_ACTIVITY;
-		const epic =
-			Math.floor(i / (ACTIVITY_COUNT * TASKS_PER_ACTIVITY)) % EPICS_PER_TASK;
+		const epicInTask =
+			Math.floor(i / (ACTIVITY_COUNT * TASKS_PER_ACTIVITY)) %
+			EPICS_PER_TASK;
 		const release = i % RELEASE_COUNT;
+		const epicPath = `Epic${activity}-${task}-${epicInTask}.md`;
 		entries.push({
 			id: `board.md::${i}`,
 			targetPath: `S${i}.md`,
-			linkText: `S${i}`,
+			displayText: `S${i}`,
 			attributes: {
-				activity: { text: `Activity ${activity}` },
-				task: { text: `Task ${activity}-${task}` },
-				epic: { text: `Epic ${activity}-${task}-${epic}` },
-				release: { text: `Release ${release}` },
+				activity: null,
+				task: null,
+				epic: {
+					text: `Epic ${activity}-${task}-${epicInTask}`,
+					linkPath: epicPath,
+				},
+				release: {
+					text: `Release ${release}`,
+					linkPath: `Rel${release}.md`,
+				},
 			},
 			title: `Story ${i}`,
 			isBroken: false,
@@ -121,10 +185,11 @@ let cardCount = 0;
 
 beforeAll(() => {
 	patchHTMLElement();
+	const hierarchy = buildHierarchy();
 	const entries = buildEntries();
 
 	modelBuildMs = measure(() => {
-		model = buildGridModel(CONFIG, entries);
+		model = buildGridModel(entries, hierarchy);
 	});
 
 	renderMs = measure(() => {

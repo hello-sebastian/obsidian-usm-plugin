@@ -34,10 +34,7 @@
  */
 // @vitest-environment jsdom
 import { describe, it, expect, beforeAll } from 'vitest';
-import {
-	readBoardConfig,
-	parseBoardEntries,
-} from '../../src/obsidian/board-parser';
+import { parseBoardEntries } from '../../src/obsidian/board-parser';
 import { buildGridModel } from '../../src/domain/board-model';
 import { loadFixtureApp } from '../helpers/fixture-app';
 import { patchHTMLElement } from '../helpers/dom-patch';
@@ -53,9 +50,8 @@ beforeAll(() => {
 function buildFixtureModel(): GridModel {
 	const fixture = loadFixtureApp();
 	const boardFile = fixture.file('board.md');
-	const config = readBoardConfig(fixture.app, boardFile);
-	const entries = parseBoardEntries(fixture.app, boardFile);
-	return buildGridModel(config, entries);
+	const parsed = parseBoardEntries(fixture.app, boardFile);
+	return buildGridModel(parsed.stories, parsed.hierarchy);
 }
 
 /**
@@ -157,7 +153,7 @@ describe('T002 — section-based DOM structure (R-17, R-18, R-19, R-22)', () => 
 		const entry: StoryEntry = {
 			id: 'board.md::0',
 			targetPath: 'S1.md',
-			linkText: 'S1',
+			displayText: 'S1',
 			attributes: {
 				activity: { text: 'A1' },
 				task: { text: 'T1' },

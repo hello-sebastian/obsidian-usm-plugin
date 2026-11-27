@@ -1,15 +1,13 @@
 /**
  * Unit tests for story attribute reading (T031, US3).
  *
- * Covers `readStoryAttributes`, `resolveStoryTitle`,
- * `normalizeAttributeValue`, and `parseWikilink` from
- * `src/obsidian/story-attributes.ts` against the versioned fixtures (T028)
- * and in-memory notes:
+ * Covers `readStoryAttributes`, `normalizeAttributeValue`, `parseWikilink`
+ * and `canonicalRelationField` from `src/obsidian/story-attributes.ts`
+ * against the versioned fixtures (T028) and in-memory notes:
  * - PL/EN synonym matching (activity/aktywność, task/zadanie,
  *   epic/epik, release/wydanie/row) — FR-012
  * - case-insensitive field name matching — FR-012
  * - plain-text vs. wikilink value distinction (`{ text, linkPath? }`) — FR-007
- * - title cascade (`Story` → `title` → first alias → file name) — FR-009
  * - missing frontmatter → all attributes `null` — FR-011
  */
 import { describe, it, expect } from 'vitest';
@@ -17,28 +15,28 @@ import {
 	parseWikilink,
 	normalizeAttributeValue,
 	readStoryAttributes,
-	resolveStoryTitle,
+	canonicalRelationField,
 } from '../../src/obsidian/story-attributes';
 import { loadFixtureApp, buildAppFromContents } from '../helpers/fixture-app';
 
 describe('readStoryAttributes — PL/EN synonyms (T031)', () => {
-	it('reads English field names from the S1 fixture (FR-012)', () => {
+	it('reads English wikilink field names from the S1 fixture (FR-012)', () => {
 		const { app, file } = loadFixtureApp();
 		expect(readStoryAttributes(app, file('S1.md'))).toEqual({
-			activity: { text: 'Onboarding' },
-			task: { text: 'First run' },
-			epic: { text: 'Onboarding flow' },
-			release: { text: '1.0 MVP' },
+			activity: null,
+			task: { text: 'Sign up', linkPath: 'Sign up.md' },
+			epic: { text: 'Registration', linkPath: 'Registration.md' },
+			release: { text: 'v1.0', linkPath: 'v1.0.md' },
 		});
 	});
 
 	it('reads Polish field names from the S4 fixture (FR-012)', () => {
 		const { app, file } = loadFixtureApp();
 		expect(readStoryAttributes(app, file('S4.md'))).toEqual({
-			activity: { text: 'Logowanie' },
-			task: { text: 'Login' },
-			epic: { text: 'Auth' },
-			release: { text: '2.0' },
+			activity: { text: 'Onboarding', linkPath: 'Onboarding.md' },
+			task: { text: 'Sign up', linkPath: 'Sign up.md' },
+			epic: { text: 'Registration', linkPath: 'Registration.md' },
+			release: { text: 'v1.0', linkPath: 'v1.0.md' },
 		});
 	});
 
@@ -82,6 +80,15 @@ describe('readStoryAttributes — PL/EN synonyms (T031)', () => {
 		});
 	});
 
+	it('canonicalRelationField maps synonyms and ignores unknowns (FR-012)', () => {
+		expect(canonicalRelationField('aktywność')).toBe('activity');
+		expect(canonicalRelationField('zadanie')).toBe('task');
+		expect(canonicalRelationField('epik')).toBe('epic');
+		expect(canonicalRelationField('wydanie')).toBe('release');
+		expect(canonicalRelationField('row')).toBe('release');
+		expect(canonicalRelationField('status')).toBeUndefined();
+	});
+
 	it('ignores unknown frontmatter attributes (spec edge case)', () => {
 		const { app, file } = buildAppFromContents({
 			's.md': [
@@ -121,13 +128,6 @@ describe('readStoryAttributes — PL/EN synonyms (T031)', () => {
 });
 
 describe('readStoryAttributes — value types (T031)', () => {
-	it('returns plain-text values without a linkPath (FR-007)', () => {
-		const { app, file } = loadFixtureApp();
-		const attrs = readStoryAttributes(app, file('S1.md'));
-		expect(attrs.activity).toEqual({ text: 'Onboarding' });
-		expect(attrs.activity?.linkPath).toBeUndefined();
-	});
-
 	it('returns wikilink values with a linkPath when the target exists (FR-007)', () => {
 		const { app, file } = buildAppFromContents({
 			's.md': '---\nepic: "[[Auth]]"\n---\nbody\n',
@@ -163,9 +163,9 @@ describe('readStoryAttributes — value types (T031)', () => {
 
 	it('degrades a broken wikilink value to an inert label (FR-007)', () => {
 		const { app, file } = loadFixtureApp();
-		// S1's epic `[[Onboarding flow]]` has no matching fixture note.
-		const attrs = readStoryAttributes(app, file('S1.md'));
-		expect(attrs.epic).toEqual({ text: 'Onboarding flow' });
+		// S6's epic `[[Ghost epic]]` has no matching fixture note.
+		const attrs = readStoryAttributes(app, file('S6.md'));
+		expect(attrs.epic).toEqual({ text: 'Ghost epic' });
 		expect(attrs.epic?.linkPath).toBeUndefined();
 	});
 
@@ -201,29 +201,19 @@ describe('readStoryAttributes — missing attributes (T031)', () => {
 	it('returns null for a missing epic (S2 fixture) (FR-011)', () => {
 		const { app, file } = loadFixtureApp();
 		expect(readStoryAttributes(app, file('S2.md'))).toEqual({
-			activity: { text: 'Onboarding' },
-			task: { text: 'First run' },
+			activity: null,
+			task: null,
 			epic: null,
-			release: { text: '1.0 MVP' },
+			release: { text: 'v1.0', linkPath: 'v1.0.md' },
 		});
 	});
 
-	it('returns null for a missing activity (S5 fixture) (FR-011)', () => {
+	it('returns null for a missing release (S5 fixture) (FR-011)', () => {
 		const { app, file } = loadFixtureApp();
 		expect(readStoryAttributes(app, file('S5.md'))).toEqual({
 			activity: null,
-			task: { text: 'first run' },
-			epic: { text: 'Onboarding flow' },
-			release: { text: '2.0' },
-		});
-	});
-
-	it('returns null for a missing release (S6 fixture) (FR-011)', () => {
-		const { app, file } = loadFixtureApp();
-		expect(readStoryAttributes(app, file('S6.md'))).toEqual({
-			activity: { text: 'onboarding' },
-			task: { text: 'First run' },
-			epic: { text: 'Onboarding flow' },
+			task: { text: 'Sign up', linkPath: 'Sign up.md' },
+			epic: { text: 'Login', linkPath: 'Login.md' },
 			release: null,
 		});
 	});
@@ -252,130 +242,29 @@ describe('readStoryAttributes — missing attributes (T031)', () => {
 	});
 });
 
-describe('resolveStoryTitle — title cascade (T031)', () => {
-	it('prefers the Story attribute (S1 fixture) (FR-009)', () => {
-		const { app, file } = loadFixtureApp();
-		expect(resolveStoryTitle(app, file('S1.md'))).toBe('Create first board');
-	});
-
-	it('falls back to the title attribute (S2 fixture) (FR-009)', () => {
-		const { app, file } = loadFixtureApp();
-		expect(resolveStoryTitle(app, file('S2.md'))).toBe('First login');
-	});
-
-	it('falls back to the title attribute with Polish fields (S4 fixture) (FR-009)', () => {
-		const { app, file } = loadFixtureApp();
-		expect(resolveStoryTitle(app, file('S4.md'))).toBe('Historia po polsku');
-	});
-
-	it('falls back to the file name when no frontmatter exists (S3 fixture) (FR-009)', () => {
-		const { app, file } = loadFixtureApp();
-		expect(resolveStoryTitle(app, file('S3.md'))).toBe('S3');
-	});
-
-	it('falls back to the first alias when story and title are absent (FR-009)', () => {
-		const { app, file } = buildAppFromContents({
-			's.md': [
-				'---',
-				'aliases: [First alias, Second alias]',
-				'---',
-				'body',
-			].join('\n'),
-		});
-		expect(resolveStoryTitle(app, file('s.md'))).toBe('First alias');
-	});
-
-	it('prefers Story over title and aliases (FR-009)', () => {
-		const { app, file } = buildAppFromContents({
-			's.md': [
-				'---',
-				'story: Story wins',
-				'title: Title loses',
-				'aliases: [Alias loses too]',
-				'---',
-				'body',
-			].join('\n'),
-		});
-		expect(resolveStoryTitle(app, file('s.md'))).toBe('Story wins');
-	});
-
-	it('prefers title over aliases (FR-009)', () => {
-		const { app, file } = buildAppFromContents({
-			's.md': [
-				'---',
-				'title: Title wins',
-				'aliases: [Alias loses]',
-				'---',
-				'body',
-			].join('\n'),
-		});
-		expect(resolveStoryTitle(app, file('s.md'))).toBe('Title wins');
-	});
-
-	it('skips an empty Story value and uses title (FR-009)', () => {
-		const { app, file } = buildAppFromContents({
-			's.md': '---\nstory: ""\ntitle: Fallback title\n---\nbody\n',
-		});
-		expect(resolveStoryTitle(app, file('s.md'))).toBe('Fallback title');
-	});
-
-	it('skips empty aliases and falls back to the file name (FR-009)', () => {
-		const { app, file } = buildAppFromContents({
-			's.md': [
-				'---',
-				'aliases: ["", "   "]',
-				'---',
-				'body',
-			].join('\n'),
-		});
-		expect(resolveStoryTitle(app, file('s.md'))).toBe('s');
-	});
-
-	it('matches story/title/aliases field names case-insensitively (FR-009, FR-012)', () => {
-		const { app, file } = buildAppFromContents({
-			's.md': [
-				'---',
-				'STORY: Uppercase story',
-				'Aliases: [First alias]',
-				'---',
-				'body',
-			].join('\n'),
-		});
-		expect(resolveStoryTitle(app, file('s.md'))).toBe('Uppercase story');
-	});
-
-	it('falls back to the file name for a file with no cache entry (FR-009)', () => {
-		const { app } = buildAppFromContents({
-			's.md': 'body\n',
-		});
-		const unknown = { path: 'unknown.md', basename: 'unknown' } as never;
-		expect(resolveStoryTitle(app, unknown)).toBe('unknown');
-	});
-});
-
 describe('parseWikilink (T031)', () => {
-	it('parses a plain wikilink target', () => {
+	it('parses a bare wikilink', () => {
 		expect(parseWikilink('[[Target]]')).toEqual({
 			target: 'Target',
 			alias: '',
 		});
 	});
 
-	it('parses a wikilink with a display alias', () => {
+	it('parses a wikilink with an alias', () => {
 		expect(parseWikilink('[[Target|Alias]]')).toEqual({
 			target: 'Target',
 			alias: 'Alias',
 		});
 	});
 
-	it('strips heading references from the target', () => {
+	it('parses a wikilink with a heading reference', () => {
 		expect(parseWikilink('[[Target#Heading]]')).toEqual({
 			target: 'Target',
 			alias: '',
 		});
 	});
 
-	it('parses a wikilink with both heading and alias', () => {
+	it('parses a wikilink with a heading and an alias', () => {
 		expect(parseWikilink('[[Target#Heading|Alias]]')).toEqual({
 			target: 'Target',
 			alias: 'Alias',
@@ -389,11 +278,11 @@ describe('parseWikilink (T031)', () => {
 		});
 	});
 
-	it('returns null for plain text', () => {
+	it('rejects plain text', () => {
 		expect(parseWikilink('plain text')).toBeNull();
 	});
 
-	it('returns null for an empty target', () => {
+	it('rejects an empty wikilink', () => {
 		expect(parseWikilink('[[ ]]')).toBeNull();
 	});
 });

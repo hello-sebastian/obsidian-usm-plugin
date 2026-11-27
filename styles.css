@@ -387,6 +387,145 @@ map otherwise. Uses Obsidian CSS variables for theme adaptation
 	font-variant-numeric: tabular-nums;
 }
 
+/* Children-confirmation dialogs (T010). Obsidian's Modal owns the backdrop
+and title; this block lays out the body message and the button row. All
+colors come from Obsidian CSS variables (Principle I). */
+.usm-confirm-dialog-message {
+	color: var(--text-normal);
+	margin: 0 0 var(--size-4-3);
+}
+
+.usm-confirm-dialog-buttons {
+	display: flex;
+	justify-content: flex-end;
+	gap: var(--size-4-2);
+}
+
+.usm-confirm-dialog-button {
+	min-width: 90px;
+	padding: var(--size-4-1) var(--size-4-3);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background-color: var(--background-secondary);
+	color: var(--text-normal);
+	cursor: pointer;
+}
+
+.usm-confirm-dialog-button:hover {
+	border-color: var(--interactive-accent);
+}
+
+.usm-confirm-dialog-button--cancel {
+	background-color: transparent;
+}
+
+/* Drag ghost (T008). A cloned element following the cursor at 30% opacity,
+positioned via --usm-ghost-x/y; the width/max-height come from
+--usm-ghost-w/h. pointer-events none so the ghost never intercepts input,
+user-select none so no text can be drag-selected mid-drag. All visual
+styling lives here (Constitution Principle VII). */
+.usm-drag-ghost {
+	position: fixed;
+	left: var(--usm-ghost-x, 0px);
+	top: var(--usm-ghost-y, 0px);
+	width: var(--usm-ghost-w);
+	max-height: var(--usm-ghost-h);
+	overflow: hidden;
+	opacity: 0.3;
+	pointer-events: none;
+	z-index: 10000;
+	user-select: none;
+	-webkit-user-select: none;
+	margin: 0;
+}
+
+/* Source element dimmed to 30% while a move drag is in progress (FR-007).
+Copy drags keep the original at full opacity (FR-008). */
+.usm-drag-source--ghosted {
+	opacity: 0.3;
+}
+
+/* 3px accent-line slot highlight (T008). Positioned/sized via
+--usm-highlight-x/y/w/h by the drag engine; the orientation class is a
+semantic marker (horizontal = full-width line, vertical = full-height
+line) and the engine owns the geometry. */
+.usm-drag-slot-highlight {
+	position: fixed;
+	left: var(--usm-highlight-x, 0px);
+	top: var(--usm-highlight-y, 0px);
+	width: var(--usm-highlight-w);
+	height: var(--usm-highlight-h);
+	background-color: var(--interactive-accent);
+	border-radius: 2px;
+	z-index: 9999;
+	pointer-events: none;
+}
+
+/* Dragging-affordance class (T008). Wired by the caller on draggable
+source elements; touch-action none lets long-press touch drags start
+without native scrolling (FR-013). */
+.usm-draggable {
+	touch-action: none;
+}
+
+/* Inline title editor field (T007). The engine replaces the target's
+content with this input; it inherits the object's font, is full-width
+inside its parent, and uses the accent color for focus. */
+.usm-inline-edit {
+	width: 100%;
+	box-sizing: border-box;
+	padding: var(--size-4-1) var(--size-4-2);
+	border: 2px solid var(--interactive-accent);
+	border-radius: var(--radius-m);
+	background-color: var(--background-primary);
+	color: var(--text-normal);
+	font: inherit;
+	outline: none;
+}
+
+/* "+ Add ..." buttons (T011, US3/US9). Rendered as dashed, muted buttons
+that light up on hover; used for the bottom-of-column story button, the
++ Add release button, and the empty-state buttons (the button IS the
+empty state). Left-aligned by default; the renderer may extend it. */
+.usm-add-button {
+	display: block;
+	width: 100%;
+	box-sizing: border-box;
+	padding: var(--size-4-1) var(--size-4-2);
+	border: 1px dashed var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: transparent;
+	color: var(--text-muted);
+	font-size: var(--font-small);
+	text-align: left;
+	cursor: pointer;
+}
+
+.usm-add-button:hover,
+.usm-add-button:focus-visible {
+	border-color: var(--interactive-accent);
+	color: var(--text-normal);
+	background-color: var(--background-secondary);
+}
+
+/* Space-panning grab cursor (T011, US10). Applied to <body> while Space
+is held; the grabbing variant applies while a pan drag is in progress.
+!important because story cards and headers set their own cursors. */
+body.usm-pan-active,
+body.usm-pan-active * {
+	cursor: grab !important;
+}
+
+body.usm-pan-active.usm-pan-dragging,
+body.usm-pan-active.usm-pan-dragging * {
+	cursor: grabbing !important;
+}
+
+/* NOTE (T011): no dedicated split-layout CSS. The side-by-side split
+layout (T009) is native Obsidian leaves — the board stays in the left
+pane and the native Markdown editor opens in the right pane — so
+no plugin CSS is required to style it. */
+
 /* ---------------------------------------------------------------------------
 Mobile-friendly sizing (Iteration 2, Constitution Principle IV).
 

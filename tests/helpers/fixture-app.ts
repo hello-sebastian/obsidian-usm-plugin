@@ -119,17 +119,17 @@ function parseFrontmatter(lines: string[]): {
 			let value: unknown = line.slice(colon + 1).trim();
 			if (
 				typeof value === 'string' &&
-				value.startsWith('[') &&
-				value.endsWith(']')
-			) {
-				value = parseInlineArray(value);
-			} else if (
-				typeof value === 'string' &&
 				value.length >= 2 &&
 				((value.startsWith('"') && value.endsWith('"')) ||
 					(value.startsWith("'") && value.endsWith("'")))
 			) {
 				value = value.slice(1, -1);
+			} else if (
+				typeof value === 'string' &&
+				value.startsWith('[') &&
+				value.endsWith(']')
+			) {
+				value = parseInlineArray(value);
 			} else if (typeof value === 'string') {
 				// YAML parses booleans case-insensitively (true/TRUE/True).
 				const lower = value.toLowerCase();

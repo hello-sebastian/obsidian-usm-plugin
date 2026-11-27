@@ -41,6 +41,14 @@ const FIELD_SYNONYMS: Record<string, CanonicalField> = {
 	title: 'title',
 };
 
+/**
+ * Resolve a raw frontmatter key to its canonical relation field, or
+ * `undefined` for unknown keys (FR-012).
+ */
+export function canonicalRelationField(rawKey: string): CanonicalField | undefined {
+	return FIELD_SYNONYMS[rawKey.trim().toLowerCase()];
+}
+
 /** Matches a full-string wikilink value: `[[target]]`, `[[target|alias]]`, `[[target#heading]]`. */
 const WIKILINK_RE = /^\[\[([^[\]]+)\]\]$/;
 
@@ -81,7 +89,7 @@ export function parseWikilink(
  * Case-insensitive lookup of a frontmatter value by field name.
  * Frontmatter keys are matched after trimming + lower-casing (FR-012).
  */
-function getFrontmatterValue(
+export function getFrontmatterValue(
 	frontmatter: Record<string, unknown>,
 	key: string,
 ): unknown {
@@ -168,40 +176,4 @@ export function readStoryAttributes(
 		result[canonical] = normalizeAttributeValue(app, rawValue, file.path);
 	}
 	return result;
-}
-
-/**
- * Resolve the card title via the cascade (FR-009):
- * `Story` → `title` → first alias → file name without extension.
- */
-export function resolveStoryTitle(
-	app: App,
-	file: TFile,
-): string {
-	const cache = app.metadataCache.getFileCache(file);
-	const frontmatter = cache?.frontmatter;
-	if (frontmatter !== null && frontmatter !== undefined) {
-		// 1. `Story` attribute, 2. `title` attribute (first non-empty wins).
-		for (const field of ['story', 'title'] as const) {
-			const value = normalizeAttributeValue(
-				app,
-				getFrontmatterValue(frontmatter, field),
-				file.path,
-			);
-			if (value !== null && value.text.length > 0) {
-				return value.text;
-			}
-		}
-		// 3. First alias from the frontmatter `aliases` list.
-		const aliasesRaw = getFrontmatterValue(frontmatter, 'aliases');
-		if (Array.isArray(aliasesRaw)) {
-			for (const alias of aliasesRaw) {
-				if (typeof alias === 'string' && alias.trim().length > 0) {
-					return alias.trim();
-				}
-			}
-		}
-	}
-	// 4. File name without extension.
-	return file.basename;
 }

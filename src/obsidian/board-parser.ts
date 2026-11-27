@@ -1,21 +1,41 @@
 /**
- * Board file parsing (T008) per contracts/board-file-format.md.
+ * Board file parsing (T005) per contracts/board-file-format.md and
+ * data-model.md E-02..E-07.
  *
  * Reads the board note exclusively through `app.metadataCache`
  * (research R-02). The body is an ordered list of wikilinks; every
- * non-wikilink line is ignored (FR-003). Duplicates are preserved as
- * separate entries in order of appearance (FR-018). Broken links are
- * marked `isBroken: true` (FR-018 edge case).
+ * non-wikilink line is ignored (byte-for-byte preserved by the writer,
+ * never parsed here — the board-file domain module is the single owner
+ * of body mutations). Duplicates are preserved as separate entries in
+ * order of appearance (FR-018). Broken links are marked `isBroken: true`
+ * and never block the board (FR-018 edge case).
+ *
+ * Hierarchy note kind is classified by the note's `usm-object` flag —
+ * an absent or unrecognized value means the note is a story (spec edge
+ * case). The board file's own frontmatter gates rendering
+ * (`usm-board` / `usm-view`); `usm-release-order` is removed entirely.
  */
 import { App, TFile, type LinkCache } from 'obsidian';
-import type { BoardConfig, StoryEntry, StoryAttributes } from '../domain/types';
+import type {
+	BoardConfig,
+	BoardLinkEntry,
+	HierarchyNoteEntry,
+	LinkKind,
+	StoryEntry,
+	StoryAttributes,
+} from '../domain/types';
+import { normalizeKey } from '../domain/types';
 import {
-	readStoryAttributes,
-	resolveStoryTitle,
+	resolveHierarchyCascade,
+	resolveStoryCascade,
+} from '../domain/templates';
+import {
+	getFrontmatterValue,
+	normalizeAttributeValue,
 	parseWikilink,
+	readStoryAttributes,
 } from './story-attributes';
 
-/** Empty attribute set — used for broken links (no note to read). */
 const EMPTY_ATTRIBUTES: StoryAttributes = {
 	activity: null,
 	task: null,
@@ -23,20 +43,29 @@ const EMPTY_ATTRIBUTES: StoryAttributes = {
 	release: null,
 };
 
+const HIERARCHY_KINDS = new Set(['release', 'activity', 'task', 'epic']);
+
+export interface ParsedBoard {
+	/** Flat E-07 link list — one entry per body line, in order (broken links included). */
+	links: BoardLinkEntry[];
+	/** Story entries (kind === 'story', broken included), in body order. */
+	stories: StoryEntry[];
+	/** Hierarchy entries (kind release|activity|task|epic, targetPath always present), in body order. */
+	hierarchy: HierarchyNoteEntry[];
+}
+
 /**
  * Read the board-level configuration from the board file frontmatter.
  *
  * - `usm-board` (boolean, case-insensitive) gates map rendering (FR-001).
- * - `usm-release-order` (`appearance` default / `alphabetical`); unknown
- *   values fall back to `appearance` (spec edge case).
  * - `usm-view` (`map` default / `edit` / `preview`); missing or
  *   unrecognized values fall back to `map` (FR-026, spec edge case).
  * Unknown attributes are ignored — they never cause an error.
+ * `usm-release-order` is removed entirely (clean break, E-01).
  */
 export function readBoardConfig(app: App, file: TFile): BoardConfig {
 	const config: BoardConfig = {
 		isBoard: false,
-		releaseRowOrder: 'appearance',
 		usmView: 'map',
 	};
 	const cache = app.metadataCache.getFileCache(file);
@@ -48,21 +77,12 @@ export function readBoardConfig(app: App, file: TFile): BoardConfig {
 		const key = rawKey.trim().toLowerCase();
 		if (key === 'usm-board') {
 			config.isBoard = rawValue === true || rawValue === 'true';
-		} else if (key === 'usm-release-order') {
-			if (typeof rawValue === 'string') {
-				const order = rawValue.trim().toLowerCase();
-				if (order === 'alphabetical') {
-					config.releaseRowOrder = 'alphabetical';
-				}
-				// 'appearance' and any unknown value → default.
-			}
 		} else if (key === 'usm-view') {
 			if (typeof rawValue === 'string') {
 				const view = rawValue.trim().toLowerCase();
 				if (view === 'map' || view === 'edit' || view === 'preview') {
 					config.usmView = view;
 				}
-				// Any other value → default 'map' (FR-026 edge case).
 			}
 		}
 		// All other attributes are ignored (spec edge case).
@@ -80,7 +100,6 @@ export function readBoardConfig(app: App, file: TFile): BoardConfig {
 export function parseBoardConfigFromContent(data: string): BoardConfig {
 	const config: BoardConfig = {
 		isBoard: false,
-		releaseRowOrder: 'appearance',
 		usmView: 'map',
 	};
 	const fmMatch = data.match(/^---\r?\n([\s\S]*?)\r?\n---/);
@@ -97,10 +116,6 @@ export function parseBoardConfigFromContent(data: string): BoardConfig {
 		const value = (m[2] ?? '').trim().replace(/^["']|["']$/g, '');
 		if (key === 'usm-board') {
 			config.isBoard = value.toLowerCase() === 'true';
-		} else if (key === 'usm-release-order') {
-			if (value === 'alphabetical') {
-				config.releaseRowOrder = 'alphabetical';
-			}
 		} else if (key === 'usm-view') {
 			if (value === 'map' || value === 'edit' || value === 'preview') {
 				config.usmView = value;
@@ -111,11 +126,24 @@ export function parseBoardConfigFromContent(data: string): BoardConfig {
 	return config;
 }
 
-/**
- * Compute the display text of a wikilink: the alias when present
- * (`[[Note|alias]]` → `alias`), otherwise the note name with any
- * heading/block reference stripped.
- */
+/** Classify a body link by the target note's `usm-object` flag. */
+function kindOf(frontmatter: Record<string, unknown> | null | undefined): LinkKind {
+	if (frontmatter === null || frontmatter === undefined) {
+		return 'story';
+	}
+	const raw = getFrontmatterValue(frontmatter, 'usm-object');
+	if (typeof raw !== 'string') {
+		return 'story';
+	}
+	const value = raw.trim().toLowerCase();
+	if (HIERARCHY_KINDS.has(value)) {
+		return value as LinkKind;
+	}
+	// Unrecognized/missing flag → treated as a story (validation rule).
+	return 'story';
+}
+
+/** Display text of a wikilink: the alias when present, otherwise the note name. */
 function wikilinkDisplayText(link: LinkCache): string {
 	const parsed = parseWikilink(link.original);
 	if (parsed !== null) {
@@ -127,25 +155,61 @@ function wikilinkDisplayText(link: LinkCache): string {
 	return target.trim();
 }
 
+/** Resolve a wikilink target (`epic.task`, `task.activity`, ...) to a note path. */
+function resolveWikilinkPath(
+	app: App,
+	raw: unknown,
+	sourcePath: string,
+): string | null {
+	if (typeof raw !== 'string') {
+		return null;
+	}
+	const trimmed = raw.trim();
+	if (trimmed.length === 0) {
+		return null;
+	}
+	const wikilink = parseWikilink(trimmed);
+	if (wikilink === null) {
+		return null;
+	}
+	const dest = app.metadataCache.getFirstLinkpathDest(wikilink.target, sourcePath);
+	return dest === null ? null : dest.path;
+}
+
+/** Read the aliases array from a note's frontmatter. */
+function aliasesOf(frontmatter: Record<string, unknown> | null | undefined): string[] {
+	if (frontmatter === null || frontmatter === undefined) {
+		return [];
+	}
+	const raw = getFrontmatterValue(frontmatter, 'aliases');
+	if (!Array.isArray(raw)) {
+		return [];
+	}
+	return raw.filter((a): a is string => typeof a === 'string');
+}
+
 /**
- * Parse the ordered list of story entries from a board file.
+ * Parse the ordered body link list of a board file.
  *
  * Uses the metadata cache's `links` reference list (document order),
  * restricted to the body — links inside the frontmatter block are
  * excluded so config values never leak into the story list.
  */
-export function parseBoardEntries(app: App, boardFile: TFile): StoryEntry[] {
+export function parseBoardEntries(app: App, boardFile: TFile): ParsedBoard {
 	const cache = app.metadataCache.getFileCache(boardFile);
+	const links: BoardLinkEntry[] = [];
+	const stories: StoryEntry[] = [];
+	const hierarchy: HierarchyNoteEntry[] = [];
 	if (cache === null || cache === undefined) {
-		return [];
+		return { links, stories, hierarchy };
 	}
-	const links = cache.links ?? [];
+	const cacheLinks = cache.links ?? [];
 	// Frontmatter occupies lines [0 .. frontmatterPosition.end.line];
-	// only body links (after that range) are story references.
+	// only body links (after that range) are board references.
 	const frontmatterEndLine = cache.frontmatterPosition?.end.line ?? -1;
 
 	// Sort by document position to guarantee order of appearance.
-	const ordered = [...links]
+	const ordered = [...cacheLinks]
 		.filter((link) => link.position.start.line > frontmatterEndLine)
 		.sort(
 			(a, b) =>
@@ -153,34 +217,107 @@ export function parseBoardEntries(app: App, boardFile: TFile): StoryEntry[] {
 				a.position.start.col - b.position.start.col,
 		);
 
-	const entries: StoryEntry[] = [];
 	ordered.forEach((link, index) => {
-		const dest = app.metadataCache.getFirstLinkpathDest(
-			link.link,
-			boardFile.path,
-		);
 		const id = `${boardFile.path}::${index}`;
-		const linkText = wikilinkDisplayText(link);
+		const displayText = wikilinkDisplayText(link);
+		const dest = app.metadataCache.getFirstLinkpathDest(link.link, boardFile.path);
+
 		if (dest === null) {
-			// Broken link → placeholder entry (FR-018 edge case).
-			entries.push({
+			// Broken link → placeholder entry (FR-018 edge case). A missing note
+			// carries no flag, so it always classifies as a story.
+			links.push({
+				index,
+				kind: 'story',
+				targetPath: null,
+				displayText,
+				isBroken: true,
+			});
+			stories.push({
 				id,
 				targetPath: null,
-				linkText,
-				attributes: EMPTY_ATTRIBUTES,
-				title: linkText,
+				displayText,
+				title: displayText,
+				attributes: { ...EMPTY_ATTRIBUTES },
 				isBroken: true,
 			});
 			return;
 		}
-		entries.push({
-			id,
+
+		const noteCache = app.metadataCache.getFileCache(dest);
+		const frontmatter = noteCache?.frontmatter;
+		const kind = kindOf(frontmatter);
+
+		links.push({
+			index,
+			kind,
 			targetPath: dest.path,
-			linkText,
-			attributes: readStoryAttributes(app, dest),
-			title: resolveStoryTitle(app, dest),
+			displayText,
 			isBroken: false,
 		});
+
+		if (kind === 'story') {
+			// Stories carry the story-relations + story/title cascade.
+			const attributes = readStoryAttributes(app, dest);
+			const title = resolveStoryCascade({
+				story: displayTextOf(app, frontmatter, 'story', dest.path),
+				title: displayTextOf(app, frontmatter, 'title', dest.path),
+				aliases: aliasesOf(frontmatter),
+				fileName: dest.basename,
+			});
+			stories.push({
+				id,
+				targetPath: dest.path,
+				displayText,
+				title,
+				attributes,
+				isBroken: false,
+			});
+			return;
+		}
+
+		// Hierarchy note: title cascade (title → first alias → file name),
+		// plus the parent relation resolved to a path (epic→task, task→activity).
+		const title = resolveHierarchyCascade({
+			title: displayTextOf(app, frontmatter, 'title', dest.path),
+			aliases: aliasesOf(frontmatter),
+			fileName: dest.basename,
+		});
+		const parentPath =
+			kind === 'epic'
+				? resolveWikilinkPath(app, getFrontmatterValue(frontmatter ?? {}, 'task'), dest.path)
+				: kind === 'task'
+					? resolveWikilinkPath(app, getFrontmatterValue(frontmatter ?? {}, 'activity'), dest.path)
+					: null;
+		hierarchy.push({
+			kind,
+			targetPath: dest.path,
+			title,
+			key: normalizeKey(title),
+			parentPath,
+		});
 	});
-	return entries;
+
+	return { links, stories, hierarchy };
 }
+
+/**
+ * Resolve a frontmatter text value to display text through the same
+ * wikilink/alias handling used for attribute values.
+ */
+function displayTextOf(
+	app: App,
+	frontmatter: Record<string, unknown> | null | undefined,
+	key: string,
+	sourcePath: string,
+): string | null {
+	if (frontmatter === null || frontmatter === undefined) {
+		return null;
+	}
+	const raw = getFrontmatterValue(frontmatter, key);
+	const value = normalizeAttributeValue(app, raw, sourcePath);
+	if (value === null) {
+		return null;
+	}
+	return value.text.length > 0 ? value.text : null;
+}
+

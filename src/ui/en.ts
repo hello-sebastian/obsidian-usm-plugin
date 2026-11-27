@@ -30,6 +30,31 @@ export const en: Record<string, string> = {
 
 	// Broken-link placeholder card
 	'card.broken': 'Missing note',
+
+	// Adding objects (T011, US3) — button labels
+	'add.story': '+ Add story',
+	'add.activity': '+ Add activity',
+	'add.task': '+ Add task',
+	'add.epic': '+ Add epic',
+	'add.release': '+ Add release',
+
+	// Context menu actions (T011, US4) — Edit/Split, Rename, Duplicate, Delete, Add
+	'menu.edit': 'Edit',
+	'menu.rename': 'Rename',
+	'menu.duplicate': 'Duplicate',
+	'menu.delete': 'Delete',
+	'menu.add': 'Add',
+	'menu.add-release': 'Add release',
+
+	// Panning (T011, US10) — hint for the Space-panning affordance
+	'panning.hint': 'Hold Space to pan the board',
+
+	// Children-confirmation dialogs (T010)
+	'dialog.delete.with-contents': 'Delete with contents',
+	'dialog.delete.keep-contents': 'Delete but keep contents',
+	'dialog.duplicate.empty': 'Duplicate empty',
+	'dialog.duplicate.with-contents': 'Duplicate with contents',
+	'dialog.cancel': 'Cancel',
 };
 
 /**

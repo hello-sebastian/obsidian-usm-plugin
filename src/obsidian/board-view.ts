@@ -304,17 +304,16 @@ export class BoardView extends FileView {
 		if (file === null) {
 			return;
 		}
-		const config = readBoardConfig(this.app, file);
-		const entries = parseBoardEntries(this.app, file);
-		this.model = buildGridModel(config, entries);
+		const parsed = parseBoardEntries(this.app, file);
+		this.model = buildGridModel(parsed.stories, parsed.hierarchy);
 
-		// Track the board file + every linked story file so live-update
-		// events can be filtered to only the notes that affect this map
-		// (T019, FR-013). Broken links have no targetPath and are skipped.
+		// Track the board file + every linked note so live-update events
+		// can be filtered to only the notes that affect this map (T019,
+		// FR-013). Broken links have no targetPath and are skipped.
 		this.relevantPaths = new Set([file.path]);
-		for (const entry of entries) {
-			if (entry.targetPath !== null) {
-				this.relevantPaths.add(entry.targetPath);
+		for (const link of parsed.links) {
+			if (link.targetPath !== null) {
+				this.relevantPaths.add(link.targetPath);
 			}
 		}
 

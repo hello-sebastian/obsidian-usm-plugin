@@ -1,0 +1,282 @@
+/**
+ * Unit tests for the inline editor (T007, E-08).
+ *
+ * Covers the inline editor lifecycle:
+ * - Enter commits the trimmed value (FR-033); the target content is restored.
+ * - Escape cancels — nothing is persisted, the target is restored (FR-033).
+ * - Outside-click commits (FR-035), and the press never reaches the board
+ *   (the capture-phase listener stops propagation).
+ * - Board-level shortcuts are suppressed while active (FR-032).
+ * - Smooth-scroll into view when the field starts outside the viewport
+ *   (FR-034).
+ * - The double-click gate defers the single-click action and cancels it
+ *   when a second click lands (FR-030).
+ */
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import {
+	startInlineEdit,
+	createDoubleClickGate,
+} from '../../src/ui/inline-edit';
+import { patchHTMLElement } from '../helpers/dom-patch';
+
+patchHTMLElement();
+
+afterEach(() => {
+	vi.restoreAllMocks();
+	vi.useRealTimers();
+});
+
+/** Build a target with a recognizable child node (its pre-edit content). */
+function makeTarget(): HTMLElement {
+	const target = document.createElement('div');
+	const child = document.createElement('span');
+	child.textContent = 'Original title';
+	target.appendChild(child);
+	document.body.appendChild(target);
+	return target;
+}
+
+function keydown(target: HTMLElement, key: string): void {
+	target.dispatchEvent(
+		new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+	);
+}
+
+describe('startInlineEdit (T007)', () => {
+	it('commits the trimmed value on Enter and restores the original content', () => {
+		const target = makeTarget();
+		const onCommit = vi.fn();
+		const session = startInlineEdit({
+			target,
+			targetPath: 'Story.md',
+			kind: 'story',
+			initialValue: 'Old title',
+			label: 'Rename story',
+			onCommit,
+		});
+
+		expect(session.isActive()).toBe(true);
+		expect(session.el.parentElement).toBe(target);
+		expect(target.contains(session.el)).toBe(true);
+
+		session.el.value = '  New title  ';
+		keydown(session.el, 'Enter');
+
+		expect(onCommit).toHaveBeenCalledTimes(1);
+		expect(onCommit).toHaveBeenCalledWith('New title');
+		expect(session.isActive()).toBe(false);
+		// The target is restored to its original content.
+		expect(target.contains(session.el)).toBe(false);
+		expect(target.textContent).toBe('Original title');
+		document.body.removeChild(target);
+	});
+
+	it('cancels on Escape without committing and restores the original content', () => {
+		const target = makeTarget();
+		const onCommit = vi.fn();
+		const onCancel = vi.fn();
+		const session = startInlineEdit({
+			target,
+			targetPath: 'Story.md',
+			kind: 'story',
+			initialValue: 'Old title',
+			label: 'Rename story',
+			onCommit,
+			onCancel,
+		});
+
+		session.el.value = 'Discarded';
+		keydown(session.el, 'Escape');
+
+		expect(onCommit).not.toHaveBeenCalled();
+		expect(onCancel).toHaveBeenCalledTimes(1);
+		expect(session.isActive()).toBe(false);
+		expect(target.textContent).toBe('Original title');
+		document.body.removeChild(target);
+	});
+
+	it('commits on outside-click (FR-035) and stops the press from reaching the board', () => {
+		const target = makeTarget();
+		const boardListener = vi.fn();
+		document.body.addEventListener('pointerdown', boardListener);
+
+		const onCommit = vi.fn();
+		const session = startInlineEdit({
+			target,
+			targetPath: 'Story.md',
+			kind: 'story',
+			initialValue: 'Old title',
+			label: 'Rename story',
+			onCommit,
+		});
+		session.el.value = 'Outside title';
+
+		const outside = document.createElement('button');
+		document.body.appendChild(outside);
+		outside.dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true }));
+
+		expect(onCommit).toHaveBeenCalledTimes(1);
+		expect(onCommit).toHaveBeenCalledWith('Outside title');
+		expect(boardListener).not.toHaveBeenCalled();
+
+		document.body.removeChild(outside);
+		document.body.removeChild(target);
+		document.body.removeEventListener('pointerdown', boardListener);
+	});
+
+	it('suppresses board-level shortcuts while the editor is active (FR-032)', () => {
+		const target = makeTarget();
+		const boardListener = vi.fn();
+		document.body.addEventListener('keydown', boardListener);
+
+		const session = startInlineEdit({
+			target,
+			targetPath: 'Story.md',
+			kind: 'story',
+			initialValue: 'Old title',
+			label: 'Rename story',
+			onCommit: vi.fn(),
+		});
+
+		// Space (panning) and Delete (deletion) must never reach the board.
+		keydown(session.el, ' ');
+		keydown(session.el, 'Delete');
+		keydown(session.el, 'Backspace');
+
+		expect(boardListener).not.toHaveBeenCalled();
+
+		document.body.removeEventListener('keydown', boardListener);
+		session.destroy();
+		document.body.removeChild(target);
+	});
+
+	it('smooth-scrolls into view when the field starts outside the viewport (FR-034)', () => {
+		const rect = { top: -500, bottom: -480, left: 0, right: 100, width: 100, height: 20, x: 0, y: -500, toJSON: () => ({}) } as DOMRect;
+		vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(rect);
+		const scrollIntoView = vi.fn();
+		(window.HTMLElement.prototype as unknown as Record<string, unknown>).scrollIntoView = scrollIntoView;
+		const target = makeTarget();
+
+		startInlineEdit({
+			target,
+			targetPath: 'Story.md',
+			kind: 'story',
+			initialValue: 'Old title',
+			label: 'Rename story',
+			onCommit: vi.fn(),
+		});
+
+		expect(scrollIntoView).toHaveBeenCalledTimes(1);
+		expect(scrollIntoView).toHaveBeenCalledWith(
+			expect.objectContaining({ behavior: 'smooth' }),
+		);
+		document.body.removeChild(target);
+	});
+
+	it('does not scroll when the field is already inside the viewport', () => {
+		const scrollIntoView = vi.fn();
+		(window.HTMLElement.prototype as unknown as Record<string, unknown>).scrollIntoView = scrollIntoView;
+		const target = makeTarget();
+
+		startInlineEdit({
+			target,
+			targetPath: 'Story.md',
+			kind: 'story',
+			initialValue: 'Old title',
+			label: 'Rename story',
+			onCommit: vi.fn(),
+		});
+
+		expect(scrollIntoView).not.toHaveBeenCalled();
+		document.body.removeChild(target);
+	});
+
+	it('exposes the current value and kind (E-08)', () => {
+		const target = makeTarget();
+		const onCommit = vi.fn();
+		const session = startInlineEdit({
+			target,
+			targetPath: 'Epic.md',
+			kind: 'epic',
+			initialValue: 'Old epic',
+			label: 'Rename epic',
+			onCommit,
+		});
+
+		expect(session.targetPath).toBe('Epic.md');
+		expect(session.kind).toBe('epic');
+		session.el.value = 'Changed value';
+		expect(session.value()).toBe('Changed value');
+
+		session.cancel();
+		document.body.removeChild(target);
+	});
+
+	it('destroy() tears down without committing or cancelling (e.g. view re-render)', () => {
+		const target = makeTarget();
+		const onCommit = vi.fn();
+		const onCancel = vi.fn();
+		const session = startInlineEdit({
+			target,
+			targetPath: 'Story.md',
+			kind: 'story',
+			initialValue: 'Old title',
+			label: 'Rename story',
+			onCommit,
+			onCancel,
+		});
+
+		session.destroy();
+
+		expect(onCommit).not.toHaveBeenCalled();
+		expect(onCancel).not.toHaveBeenCalled();
+		expect(session.isActive()).toBe(false);
+		expect(target.textContent).toBe('Original title');
+		document.body.removeChild(target);
+	});
+});
+
+describe('createDoubleClickGate (FR-030)', () => {
+	it('defers the single-click action and fires it after the delay', () => {
+		vi.useFakeTimers();
+		const onSingle = vi.fn();
+		const onDouble = vi.fn();
+		const gate = createDoubleClickGate({ delay: 200, onSingle, onDouble });
+
+		gate.onClick(new MouseEvent('click'));
+		expect(onSingle).not.toHaveBeenCalled();
+
+		vi.advanceTimersByTime(250);
+		expect(onSingle).toHaveBeenCalledTimes(1);
+		expect(onDouble).not.toHaveBeenCalled();
+		gate.destroy();
+	});
+
+	it('cancels the pending single-click action when a second click lands in time', () => {
+		vi.useFakeTimers();
+		const onSingle = vi.fn();
+		const onDouble = vi.fn();
+		const gate = createDoubleClickGate({ delay: 200, onSingle, onDouble });
+
+		gate.onClick(new MouseEvent('click'));
+		vi.advanceTimersByTime(100);
+		gate.onClick(new MouseEvent('click'));
+
+		expect(onSingle).not.toHaveBeenCalled();
+		expect(onDouble).toHaveBeenCalledTimes(1);
+		gate.destroy();
+	});
+
+	it('destroy() cancels a pending single-click action', () => {
+		vi.useFakeTimers();
+		const onSingle = vi.fn();
+		const gate = createDoubleClickGate({ delay: 200, onSingle, onDouble: vi.fn() });
+
+		gate.onClick(new MouseEvent('click'));
+		gate.destroy();
+
+		vi.advanceTimersByTime(250);
+		expect(onSingle).not.toHaveBeenCalled();
+	});
+});

@@ -1,14 +1,18 @@
 ---
 usm-board: true
-usm-release-order: appearance
 ---
 
-# User Story Map (fixture board)
+# Fixture board
 
-The lines below are the ordered story references. Non-wikilink lines
-(this header, the paragraph above, and blank lines) are ignored by the
-parser (FR-003).
+Hierarchy notes interleaved with story links, in display order. Non-wikilink
+lines below are preserved verbatim and never parsed.
 
+- [[v1.0]]
+- [[v2.0]]
+- [[Onboarding]]
+- [[Sign up]]
+- [[Registration]]
+- [[Login]]
 - [[S1]]
 - [[S2]]
 - [[S3]]
