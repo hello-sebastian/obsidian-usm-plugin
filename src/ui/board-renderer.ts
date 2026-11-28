@@ -1134,23 +1134,24 @@ export function computeTaskSlot(
 /**
  * Compute the drop slot for a release drag (T016). The slot's `boundary`
  * is the insertion index within the display order of the non-UNASSIGNED
- * release rows (pre-drop order, including the dragged release) — a
- * horizontal line at the top edge of the hovered section (boundary
- * before it) or at the bottom edge (boundary after it). Returns `null`
- * when the pointer is over no release section (UNASSIGNED is not a drop
- * target).
+ * release rows (pre-drop order, including the dragged release). Each
+ * section claims exactly ONE gap — the gap above it (boundary = its index),
+ * with a horizontal line at its top edge — except the last section, which
+ * also claims the gap after it (boundary = index + 1, line at its bottom
+ * edge). This guarantees one slot per gap between two releases: a gap can
+ * never be claimed by two adjacent sections. Returns `null` when the
+ * pointer is over no release section (UNASSIGNED is not a drop target).
  */
 export function computeReleaseSlot(
 	containerEl: HTMLElement,
 	x: number,
 	y: number,
 ): ReleaseSlot | null {
-	const sections = Array.from(containerEl.querySelectorAll('.usm-release'));
-	for (const section of sections) {
-		const indexAttr = section.getAttribute('data-usm-release-index');
-		if (indexAttr === null) {
-			continue;
-		}
+	const sections = Array.from(
+		containerEl.querySelectorAll<HTMLElement>('.usm-release'),
+	).filter((section) => section.getAttribute('data-usm-release-index') !== null);
+	for (let i = 0; i < sections.length; i += 1) {
+		const section = sections[i]!;
 		const rect = section.getBoundingClientRect();
 		if (
 			x < rect.left ||
@@ -1160,11 +1161,11 @@ export function computeReleaseSlot(
 		) {
 			continue;
 		}
+		const index = Number(section.getAttribute('data-usm-release-index'));
+		const isLast = i === sections.length - 1;
 		const midY = rect.top + rect.height / 2;
-		const before = y < midY;
-		const index = Number(indexAttr);
-		const boundary = before ? index : index + 1;
-		const edgeY = before ? rect.top : rect.bottom;
+		const belowLast = isLast && y >= midY;
+		const edgeY = belowLast ? rect.bottom : rect.top;
 		const rect0 = {
 			left: rect.left,
 			top: edgeY,
@@ -1180,8 +1181,8 @@ export function computeReleaseSlot(
 			kind: 'between-releases',
 			orientation: 'horizontal',
 			rect: rect0,
-			edge: before ? 'top' : 'bottom',
-			boundary,
+			edge: belowLast ? 'bottom' : 'top',
+			boundary: belowLast ? index + 1 : index,
 		};
 	}
 	return null;

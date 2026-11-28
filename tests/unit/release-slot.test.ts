@@ -98,6 +98,20 @@ describe('computeReleaseSlot (T016)', () => {
 		expect(slot?.edge).toBe('top');
 	});
 
+	it('maps every point of a non-last section to the single gap above it', () => {
+		const container = mountReleaseSections([
+			domRect(0, 0, 600, 100),
+			domRect(0, 100, 600, 100),
+			domRect(0, 200, 600, 100),
+		]);
+		// Bottom half of section 1 — same slot as the top half: boundary 1
+		// (the gap above section 1), not a second slot at the bottom edge.
+		const slot = computeReleaseSlot(container, 300, 170);
+		expect(slot?.boundary).toBe(1);
+		expect(slot?.edge).toBe('top');
+		expect(slot?.rect.top).toBe(100);
+	});
+
 	it('skips sections without a release index (UNASSIGNED pseudo-row)', () => {
 		const container = document.createElement('div');
 		const unassigned = document.createElement('section');
