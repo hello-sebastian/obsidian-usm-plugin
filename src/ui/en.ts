@@ -32,11 +32,11 @@ export const en: Record<string, string> = {
 	'card.broken': 'Missing note',
 
 	// Adding objects (T011, US3) — button labels
-	'add.story': '+ Add story',
-	'add.activity': '+ Add activity',
-	'add.task': '+ Add task',
-	'add.epic': '+ Add epic',
-	'add.release': '+ Add release',
+	'add.story': 'Add story',
+	'add.activity': 'Add activity',
+	'add.task': 'Add task',
+	'add.epic': 'Add epic',
+	'add.release': 'Add release',
 
 	// Context menu actions (T011, US4) — Edit/Split, Rename, Duplicate, Delete, Add
 	'menu.edit': 'Edit',

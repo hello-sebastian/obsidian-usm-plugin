@@ -600,7 +600,9 @@ export class BoardRenderer {
 				// "+ Add story" button aligned to the bottom of the column (T017).
 				if (this.onAddStory !== undefined) {
 					const addBtn = column.createEl('button', { cls: 'usm-add-story-btn' });
-					addBtn.setText(t('add.story'));
+					addBtn.createSpan({ cls: 'usm-add-icon' });
+					setIcon(addBtn.firstElementChild as HTMLElement, 'plus');
+					addBtn.appendChild(document.createTextNode(' ' + t('add.story')));
 					addBtn.addEventListener('click', (evt) => {
 						evt.stopPropagation();
 						this.onAddStory?.({
@@ -625,7 +627,9 @@ export class BoardRenderer {
 			return;
 		}
 		const btn = releases.createEl('button', { cls: 'usm-add-release-btn' });
-		btn.setText(t('add.release'));
+		btn.createSpan({ cls: 'usm-add-icon' });
+		setIcon(btn.firstElementChild as HTMLElement, 'plus');
+		btn.appendChild(document.createTextNode(' ' + t('add.release')));
 		btn.addEventListener('click', (evt) => {
 			evt.stopPropagation();
 			this.onAddRelease?.(null);
@@ -924,7 +928,7 @@ export class BoardRenderer {
 			return;
 		}
 		const btn = cell.createEl('button', { cls: 'usm-add-btn' });
-		btn.setText('+');
+		setIcon(btn, 'plus');
 		btn.setAttribute('aria-label', t(`add.${level}`));
 		btn.addEventListener('click', (evt) => {
 			evt.stopPropagation();

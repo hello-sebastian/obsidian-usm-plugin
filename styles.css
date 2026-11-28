@@ -211,16 +211,22 @@ contains focus, then shown on the right side of the header. */
 .usm-add-btn {
 	flex: none;
 	border: none;
-	background: none;
+	background: transparent !important;
+	box-shadow: none !important;
 	color: var(--text-muted);
-	font-size: var(--font-small);
-	font-weight: var(--font-semibold);
 	line-height: 1;
 	padding: 0 var(--size-4-1);
 	cursor: pointer;
 	opacity: 0;
 	pointer-events: none;
 	transition: opacity 0.12s ease;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+.usm-add-btn svg {
+	width: 1em;
+	height: 1em;
 }
 .usm-header-cell--activity:hover .usm-add-btn,
 .usm-header-cell--activity:focus-within .usm-add-btn,
@@ -234,6 +240,8 @@ contains focus, then shown on the right side of the header. */
 .usm-add-btn:hover,
 .usm-add-btn:focus-visible {
 	color: var(--text-normal);
+	background: var(--background-modifier-hover) !important;
+	border-radius: var(--radius-s);
 	outline: none;
 }
 
@@ -241,17 +249,29 @@ contains focus, then shown on the right side of the header. */
 .usm-add-story-btn {
 	flex: none;
 	margin-top: auto;
-	padding: var(--size-4-1) 0 0;
+	padding: var(--size-4-1) 0;
 	border: none;
-	background: none;
+	background: transparent !important;
+	box-shadow: none !important;
 	color: var(--text-muted);
 	font-size: var(--font-small);
 	cursor: pointer;
 	text-align: left;
+	display: inline-flex;
+	align-items: center;
+	gap: var(--size-4-1);
+}
+.usm-add-story-btn svg,
+.usm-add-release-btn svg {
+	width: 1.1em;
+	height: 1.1em;
+	flex: none;
 }
 .usm-add-story-btn:hover,
 .usm-add-story-btn:focus-visible {
 	color: var(--text-normal);
+	background: var(--background-modifier-hover) !important;
+	border-radius: var(--radius-s);
 	outline: none;
 }
 
@@ -260,17 +280,22 @@ contains focus, then shown on the right side of the header. */
 	flex: none;
 	align-self: flex-start;
 	padding: var(--size-4-1) var(--size-4-2);
-	border: 1px dashed var(--background-modifier-border);
+	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--radius-m);
-	background: none;
+	background: transparent !important;
+	box-shadow: none !important;
 	color: var(--text-muted);
 	font-size: var(--font-small);
 	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	gap: var(--size-4-1);
 }
 .usm-add-release-btn:hover,
 .usm-add-release-btn:focus-visible {
 	color: var(--text-normal);
 	border-color: var(--interactive-accent);
+	background: var(--background-modifier-hover) !important;
 	outline: none;
 }
 
@@ -299,6 +324,7 @@ that column in this release (FR-008). Rendered as a light rounded container
 	grid-column: var(--usm-col);
 	display: flex;
 	flex-direction: column;
+	gap: var(--size-4-2);
 	padding: var(--size-4-2);
 	border-radius: var(--radius-m);
 	background-color: var(--background-primary-alt);
@@ -541,10 +567,10 @@ inside its parent, and uses the accent color for focus. */
 .usm-inline-edit {
 	width: 100%;
 	box-sizing: border-box;
-	padding: var(--size-4-1) var(--size-4-2);
-	border: 2px solid var(--interactive-accent);
-	border-radius: var(--radius-m);
-	background-color: var(--background-primary);
+	padding: 0;
+	border: none;
+	border-radius: 0;
+	background: transparent;
 	color: var(--text-normal);
 	font: inherit;
 	outline: none;
