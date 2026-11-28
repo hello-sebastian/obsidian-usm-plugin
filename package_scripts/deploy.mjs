@@ -3,9 +3,14 @@
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { compareVersions, dim, fmtAgo, fmtDelta, fmtDuration, fmtTime, green, humanSize, plural, red, yellow } from './report.mjs';
 
-const DEFAULT_PLUGIN_DIR = '/Users/sebastian/OneDrive/Aplikacje/Hermes/Hermes-sebastian/.obsidian/plugins/obsidian-usm-plugin';
+// Repo-local test vault (same layout as e2e/setup.mjs). Point the same
+// script at another vault with OBSIDIAN_PLUGIN_DIR.
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const DEFAULT_PLUGIN_DIR = join(REPO_ROOT, 'test-vault', '.obsidian', 'plugins', 'obsidian-usm-plugin');
 const pluginDir = process.env.OBSIDIAN_PLUGIN_DIR ?? DEFAULT_PLUGIN_DIR;
 const files = ['main.js', 'manifest.json', 'styles.css'];
 
