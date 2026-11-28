@@ -202,9 +202,76 @@ Collapse/expand is a future feature; the button is its structural home. */
 /* Reserved DnD handles and add/remove button slots (US10, FR-034):
 structurally present but invisible and inert. display: none keeps them out
 of the layout and out of the accessibility tree. */
-.usm-dnd-handle,
-.usm-add-remove-slot {
+.usm-dnd-handle {
 	display: none;
+}
+
+/* Hierarchy "+" add button (T018): hidden until the cell is hovered or
+contains focus, then shown on the right side of the header. */
+.usm-add-btn {
+	flex: none;
+	border: none;
+	background: none;
+	color: var(--text-muted);
+	font-size: var(--font-small);
+	font-weight: var(--font-semibold);
+	line-height: 1;
+	padding: 0 var(--size-4-1);
+	cursor: pointer;
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 0.12s ease;
+}
+.usm-header-cell--activity:hover .usm-add-btn,
+.usm-header-cell--activity:focus-within .usm-add-btn,
+.usm-header-cell--task:hover .usm-add-btn,
+.usm-header-cell--task:focus-within .usm-add-btn,
+.usm-header-cell--epic:hover .usm-add-btn,
+.usm-header-cell--epic:focus-within .usm-add-btn {
+	opacity: 1;
+	pointer-events: auto;
+}
+.usm-add-btn:hover,
+.usm-add-btn:focus-visible {
+	color: var(--text-normal);
+	outline: none;
+}
+
+/* "+ Add story" button (T017): bottom of the Epic column. */
+.usm-add-story-btn {
+	flex: none;
+	margin-top: auto;
+	padding: var(--size-4-1) 0 0;
+	border: none;
+	background: none;
+	color: var(--text-muted);
+	font-size: var(--font-small);
+	cursor: pointer;
+	text-align: left;
+}
+.usm-add-story-btn:hover,
+.usm-add-story-btn:focus-visible {
+	color: var(--text-normal);
+	outline: none;
+}
+
+/* "+ Add release" button (T019): below the last release section. */
+.usm-add-release-btn {
+	flex: none;
+	align-self: flex-start;
+	padding: var(--size-4-1) var(--size-4-2);
+	border: 1px dashed var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: none;
+	color: var(--text-muted);
+	font-size: var(--font-small);
+	cursor: pointer;
+}
+.usm-add-release-btn:hover,
+.usm-add-release-btn:focus-visible {
+	color: var(--text-normal);
+	border-color: var(--interactive-accent);
+	outline: none;
 }
 
 /* Release section body: holds the section's grid. */

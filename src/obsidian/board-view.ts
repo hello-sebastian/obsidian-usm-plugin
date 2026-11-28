@@ -36,6 +36,14 @@ import {
 } from 'obsidian';
 import { t } from '../ui/en';
 import {
+	buildHierarchyNoteContent,
+	buildStoryNoteContent,
+	sanitizeFileName,
+	UNTITLED,
+} from '../domain/templates';
+import { startInlineEdit } from '../ui/inline-edit';
+import type { AddStoryInfo } from '../ui/board-renderer';
+import {
 	readBoardConfig,
 	parseBoardEntries,
 	parseBoardConfigFromContent,
@@ -44,9 +52,12 @@ import { buildGridModel } from '../domain/board-model';
 import { BoardRenderer } from '../ui/board-renderer';
 import type { ActivityInfo, EpicColumnInfo, TaskInfo } from '../ui/board-renderer';
 import {
+	addLinkToBoard,
+	createNote,
 	moveActivityInBoard,
 	moveEpicInBoard,
 	moveReleaseInBoard,
+	renameTitle,
 	moveStoryInBoard,
 	moveTaskInBoard,
 	type ActivityMovePlan,
@@ -58,7 +69,9 @@ import {
 import { DebugPanel } from '../ui/debug-panel';
 import { debounce, type DebouncedFn } from '../domain/debounce';
 import type { GridModel, HierarchyNoteEntry, StoryEntry } from '../domain/types';
-import { UNASSIGNED } from '../domain/types';
+import { UNASSIGNED, cellKey } from '../domain/types';
+import { parseBoardFile, parseBoardLinks } from '../domain/board-file';
+import { parseWikilink } from './story-attributes';
 
 /** Custom view type for the board view (stable once released). */
 export const BOARD_VIEW_TYPE = 'usm-board-view';
@@ -364,7 +377,7 @@ export class BoardView extends FileView {
 		};
 		// Measure the render duration for the debug panel (T022, FR-020).
 		const renderStart = performance.now();
-		new BoardRenderer(container, openLink, this.onStoryDrop, this.onEpicDrop, this.onTaskDrop, this.onActivityDrop, this.onReleaseDrop).render(this.model);
+		new BoardRenderer(container, openLink, this.onStoryDrop, this.onEpicDrop, this.onTaskDrop, this.onActivityDrop, this.onReleaseDrop, this.onAddStory, this.onAddHierarchy, this.onAddRelease).render(this.model);
 		this.lastRenderMs = performance.now() - renderStart;
 		container.scrollTop = scrollTop;
 		container.scrollLeft = scrollLeft;
@@ -438,6 +451,37 @@ export class BoardView extends FileView {
 		targetBoundary: number,
 	): void => {
 		this.handleReleaseDrop(sourcePath, sourceBoundary, targetBoundary);
+	};
+
+	/**
+	 * Bound handler for the renderer's story-add callback (T017). Invoked by
+	 * the "+ Add story" button in a cell; never re-renders from inside.
+	 */
+	private readonly onAddStory = (info: AddStoryInfo): void => {
+		void this.handleAddStory(info).catch((err: unknown) => {
+			console.error('USM: story addition failed', err);
+		});
+	};
+
+	/**
+	 * Bound handler for the renderer's hierarchy-add callback (T018).
+	 */
+	private readonly onAddHierarchy = (
+		level: 'activity' | 'task' | 'epic',
+		sourcePath: string,
+	): void => {
+		void this.handleAddHierarchy(level, sourcePath).catch((err: unknown) => {
+			console.error('USM: hierarchy addition failed', err);
+		});
+	};
+
+	/**
+	 * Bound handler for the renderer's release-add callback (T019).
+	 */
+	private readonly onAddRelease = (afterReleasePath: string | null): void => {
+		void this.handleAddRelease(afterReleasePath).catch((err: unknown) => {
+			console.error('USM: release addition failed', err);
+		});
 	};
 
 	/**
@@ -878,6 +922,273 @@ export class BoardView extends FileView {
 		this.renderAfterWrite(file);
 	}
 
+	// --- Adding objects (T017–T019, US3) ---
+
+	/** Basename of a vault path (`note.md` → `note`), matching the wikilink form used in the board. */
+	private basenameOf(path: string): string {
+		return path.split('/').pop()?.replace(/\.md$/, '') ?? path;
+	}
+
+	/** Raw wikilink in a frontmatter slot → resolved note path (or null). */
+	private resolveLinkPath(rawValue: unknown, sourcePath: string): string | null {
+		if (typeof rawValue !== 'string') {
+			return null;
+		}
+		const wikilink = parseWikilink(rawValue);
+		if (wikilink === null) {
+			return null;
+		}
+		return this.app.metadataCache.getFirstLinkpathDest(wikilink.target, sourcePath)?.path ?? null;
+	}
+
+	/**
+	 * Create a note in the board folder, retrying with a numbered suffix when
+	 * the target name is taken (FR-034). Returns `null` when every attempt
+	 * is refused (e.g. the name exists up to the retry limit).
+	 */
+	private async createUniqueNote(file: TFile, name: string, content: string): Promise<TFile | null> {
+		const safe = sanitizeFileName(name);
+		for (let attempt = 1; attempt <= 100; attempt++) {
+			const candidate = attempt === 1 ? safe : `${safe} ${attempt}`;
+			const created = await createNote(this.app, file, candidate, content);
+			if (created !== null) {
+				return created;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Start the inline edit on the freshly-added note's label, after the
+	 * re-render (the element is found by its `data-usm-path` attribute).
+	 */
+	private startInlineEditForPath(path: string, kind: 'story' | 'release' | 'activity' | 'task' | 'epic'): void {
+		const container = this.mapContainerEl;
+		if (container === null) {
+			return;
+		}
+		const target = container.querySelector<HTMLElement>(`[data-usm-path="${path.replace(/"/g, '\\"')}"]`);
+		if (target === null || !(target instanceof HTMLElement)) {
+			return;
+		}
+		startInlineEdit({
+			target,
+			targetPath: path,
+			kind,
+			initialValue: UNTITLED,
+			label: t('menu.rename'),
+			onCommit: (value) => {
+				const file = this.app.vault.getAbstractFileByPath(path) as TFile | null;
+				if (file === null) {
+					return;
+				}
+				void renameTitle(this.app, file, value).catch(() => {});
+			},
+		});
+	}
+
+	/** Read the current board body (for insertion-index computation). */
+	private async readBoardBody(file: TFile): Promise<string[]> {
+		const content = await this.app.vault.read(file);
+		return parseBoardFile(content).body;
+	}
+
+	/**
+	 * T017 — add a story to a cell. Creates the note with the cell's
+	 * relations, inserts the link at the bottom of the cell's story block
+	 * (or the end of the body for an empty cell), then starts the inline
+	 * edit to name it.
+	 */
+	private async handleAddStory(info: AddStoryInfo): Promise<void> {
+		const file = this.file;
+		const model = this.model;
+		if (file === null || model === null) {
+			return;
+		}
+		const headerLinks = model.headerLinks;
+
+		// Chain: epic → task → activity (mirrors resolveStoryMoveSlots).
+		let activityTitle: string | null = null;
+		let taskTitle: string | null = null;
+		let epicTitle: string | null = null;
+		let releaseTitle: string | null = null;
+		if (info.epicKey !== UNASSIGNED) {
+			const epicPath = headerLinks.get(`epic:${info.epicKey}`);
+			const epicNote = epicPath !== undefined ? this.hierarchy.find((n) => n.targetPath === epicPath) : undefined;
+			epicTitle = epicNote?.title ?? null;
+			const taskPath = epicNote?.parentPath ?? undefined;
+			const taskNote = taskPath !== undefined ? this.hierarchy.find((n) => n.targetPath === taskPath) : undefined;
+			taskTitle = taskNote?.title ?? null;
+			const activityPath = taskNote?.parentPath ?? undefined;
+			const activityNote = activityPath !== undefined ? this.hierarchy.find((n) => n.targetPath === activityPath) : undefined;
+			activityTitle = activityNote?.title ?? null;
+		}
+		if (info.releaseKey !== UNASSIGNED) {
+			const releasePath = headerLinks.get(`release:${info.releaseKey}`);
+			const releaseNote = releasePath !== undefined ? this.hierarchy.find((n) => n.targetPath === releasePath) : undefined;
+			releaseTitle = releaseNote?.title ?? null;
+		}
+
+		const content = buildStoryNoteContent({
+			title: UNTITLED,
+			activity: activityTitle,
+			task: taskTitle,
+			epic: epicTitle,
+			release: releaseTitle,
+		});
+		const newFile = await this.createUniqueNote(file, sanitizeFileName(UNTITLED), content);
+		if (newFile === null) {
+			return;
+		}
+
+		const body = await this.readBoardBody(file);
+		const key = cellKey(info.activityKey, info.taskKey, info.epicKey, info.releaseKey);
+		const entries = model.cells.get(key) ?? [];
+		let beforeLineIndex: number;
+		if (entries.length > 0) {
+			beforeLineIndex = Math.max(...entries.map((e) => e.bodyLineIndex)) + 1;
+		} else {
+			beforeLineIndex = body.length;
+		}
+		await addLinkToBoard(this.app, file, beforeLineIndex, `- [[${this.basenameOf(newFile.path)}]]`);
+
+		this.renderAfterWrite(file, () => this.startInlineEditForPath(newFile.path, 'story'));
+	}
+
+	/**
+	 * T018 — add a hierarchy object (activity / task / epic) after the source.
+	 * The note is created with the source's parent relation, the link is
+	 * inserted after the source's block (task line + child epic lines, or
+	 * the activity's whole block), and the inline edit starts.
+	 */
+	private async handleAddHierarchy(
+		level: 'activity' | 'task' | 'epic',
+		sourcePath: string,
+	): Promise<void> {
+		const file = this.file;
+		if (file === null) {
+			return;
+		}
+		const source = this.hierarchy.find((n) => n.kind === level && n.targetPath === sourcePath);
+		if (source === undefined) {
+			return;
+		}
+
+		let parentTitle: string | null = null;
+		if (level === 'task') {
+			const activityPath = source.parentPath;
+			parentTitle = activityPath !== undefined && activityPath !== null
+				? this.hierarchy.find((n) => n.targetPath === activityPath)?.title ?? null
+				: null;
+		} else if (level === 'epic') {
+			const taskPath = source.parentPath;
+			parentTitle = taskPath !== undefined && taskPath !== null
+				? this.hierarchy.find((n) => n.targetPath === taskPath)?.title ?? null
+				: null;
+		}
+
+		const content = buildHierarchyNoteContent({ object: level, title: UNTITLED, parent: parentTitle });
+		const newFile = await this.createUniqueNote(file, sanitizeFileName(UNTITLED), content);
+		if (newFile === null) {
+			return;
+		}
+
+		const body = await this.readBoardBody(file);
+		const links = parseBoardLinks(body);
+
+		let insertion: number;
+		if (level === 'epic') {
+			// Insert immediately after the source epic line; the block (epic +
+			// its stories) is consecutive-grouped per task.
+			insertion = source.bodyLineIndex + 1;
+		} else if (level === 'task') {
+			// Insert after the source task's block = its line plus its child
+			// epic lines.
+			let blockEnd = source.bodyLineIndex;
+			for (const link of links) {
+				if (link.lineIndex <= source.bodyLineIndex) {
+					continue;
+				}
+				const dest = this.app.metadataCache.getFirstLinkpathDest(link.target, file.path);
+				if (dest === null) {
+					continue;
+				}
+				const frontmatter = this.app.metadataCache.getFileCache(dest)?.frontmatter;
+				const kind = typeof frontmatter?.['usm-object'] === 'string' ? frontmatter['usm-object'].trim().toLowerCase() : null;
+				if (kind !== 'epic') {
+					continue;
+				}
+				if (this.resolveLinkPath(frontmatter?.['task'], dest.path) === sourcePath) {
+					blockEnd = Math.max(blockEnd, link.lineIndex);
+				}
+			}
+			insertion = blockEnd + 1;
+		} else {
+			// activity: insert after the whole block — the activity line plus
+			// descendant task/epic lines (stories excluded).
+			let blockEnd = source.bodyLineIndex;
+			for (const link of links) {
+				if (link.lineIndex === source.bodyLineIndex) {
+					continue;
+				}
+				const dest = this.app.metadataCache.getFirstLinkpathDest(link.target, file.path);
+				if (dest === null) {
+					continue;
+				}
+				const frontmatter = this.app.metadataCache.getFileCache(dest)?.frontmatter;
+				const raw = typeof frontmatter?.['usm-object'] === 'string' ? frontmatter['usm-object'] : null;
+				if (raw === null) {
+					continue;
+				}
+				const kind = raw.trim().toLowerCase();
+				if (kind === 'activity') {
+					if (dest.path === sourcePath) {
+						blockEnd = Math.max(blockEnd, link.lineIndex);
+					}
+					continue;
+				}
+				if (kind === 'task') {
+					if (this.resolveLinkPath(frontmatter?.['activity'], dest.path) === sourcePath) {
+						blockEnd = Math.max(blockEnd, link.lineIndex);
+					}
+					continue;
+				}
+				if (kind === 'epic') {
+					const taskPath = this.resolveLinkPath(frontmatter?.['task'], dest.path);
+					if (taskPath === null) continue;
+					const taskFrontmatter = this.app.metadataCache.getFileCache(this.app.vault.getAbstractFileByPath(taskPath) as TFile)?.frontmatter;
+					if (this.resolveLinkPath(taskFrontmatter?.['activity'], taskPath) === sourcePath) {
+						blockEnd = Math.max(blockEnd, link.lineIndex);
+					}
+				}
+			}
+			insertion = blockEnd + 1;
+		}
+
+		await addLinkToBoard(this.app, file, insertion, `- [[${this.basenameOf(newFile.path)}]]`);
+		this.renderAfterWrite(file, () => this.startInlineEditForPath(newFile.path, level));
+	}
+
+	/**
+	 * T019 — add a release. Appends the link at the end of the body (release
+	 * order follows body order), then starts the inline edit to name it.
+	 */
+	private async handleAddRelease(_afterReleasePath: string | null): Promise<void> {
+		const file = this.file;
+		if (file === null) {
+			return;
+		}
+		const content = buildHierarchyNoteContent({ object: 'release', title: UNTITLED });
+		const newFile = await this.createUniqueNote(file, sanitizeFileName(UNTITLED), content);
+		if (newFile === null) {
+			return;
+		}
+
+		const body = await this.readBoardBody(file);
+		await addLinkToBoard(this.app, file, body.length, `- [[${this.basenameOf(newFile.path)}]]`);
+		this.renderAfterWrite(file, () => this.startInlineEditForPath(newFile.path, 'release'));
+	}
+
 	/**
 	 * Sync the debug metrics panel with the current state (T022, FR-020).
 	 * The panel is shown only while debug mode is enabled AND the map is
@@ -971,7 +1282,7 @@ export class BoardView extends FileView {
 	 * bounded timeout is a safety net for a missed event. Every move
 	 * rewrites the board file, so its event is the one trigger.
 	 */
-	private renderAfterWrite(file: TFile): void {
+	private renderAfterWrite(file: TFile, afterRender?: () => void): void {
 		const mc = this.app.metadataCache as unknown as {
 			on?: (name: string, cb: (file: TAbstractFile) => void) => unknown;
 			offref?: (ref: unknown) => void;
@@ -1003,7 +1314,12 @@ export class BoardView extends FileView {
 			if (this.mapContainerEl === null || this.file === null) {
 				return;
 			}
+			// The live-update debounce was scheduled by the same write event;
+			// cancel it so the re-render below (and any inline edit started by
+			// the caller) are not destroyed by a redundant second render.
+			this.refreshDebounced.cancel();
 			this.refreshMap();
+			afterRender?.();
 		};
 		ref = mc.on?.('changed', (file2) => {
 			if (file2 !== null && file2.path === file.path) {

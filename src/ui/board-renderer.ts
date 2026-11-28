@@ -181,6 +181,14 @@ export type ReleaseDropCallback = (
 	targetBoundary: number,
 ) => void;
 
+/** Target info passed to the story-add callback (T017). */
+export interface AddStoryInfo {
+	activityKey: string;
+	taskKey: string;
+	epicKey: string;
+	releaseKey: string;
+}
+
 /**
  * Renders a {@link GridModel} into a scroll container as a section-based
  * layout (sticky column-header block + one grid per release section).
@@ -205,6 +213,17 @@ export class BoardRenderer {
 
 	/** Called when a release is dropped into a target position (T016). */
 	private readonly onReleaseDrop: ReleaseDropCallback | undefined;
+
+	/** Called when a story-add button is clicked (T017). */
+	private readonly onAddStory: ((info: AddStoryInfo) => void) | undefined;
+
+	/** Called when a hierarchy add button is clicked (T018). */
+	private readonly onAddHierarchy:
+		| ((level: 'activity' | 'task' | 'epic', sourcePath: string) => void)
+		| undefined;
+
+	/** Called when the release add button is clicked (T019). */
+	private readonly onAddRelease: ((afterReleasePath: string | null) => void) | undefined;
 
 	/** Flattened leaf columns of the last render (T013); set by `render`. */
 	private renderedColumns: EpicColumnInfo[] = [];
@@ -400,6 +419,12 @@ export class BoardRenderer {
 		onTaskDrop?: TaskDropCallback,
 		onActivityDrop?: ActivityDropCallback,
 		onReleaseDrop?: ReleaseDropCallback,
+		onAddStory?: (info: AddStoryInfo) => void,
+		onAddHierarchy?: (
+			level: 'activity' | 'task' | 'epic',
+			sourcePath: string,
+		) => void,
+		onAddRelease?: (afterReleasePath: string | null) => void,
 	) {
 		this.containerEl = containerEl;
 		this.openLink = openLink ?? (() => {});
@@ -408,6 +433,9 @@ export class BoardRenderer {
 		this.onTaskDrop = onTaskDrop;
 		this.onActivityDrop = onActivityDrop;
 		this.onReleaseDrop = onReleaseDrop;
+		this.onAddStory = onAddStory;
+		this.onAddHierarchy = onAddHierarchy;
+		this.onAddRelease = onAddRelease;
 	}
 
 	/**
@@ -417,9 +445,6 @@ export class BoardRenderer {
 	 */
 	render(model: GridModel): void {
 		this.containerEl.empty();
-		if (model.activities.length === 0 || model.releases.length === 0) {
-			return;
-		}
 		const board = this.containerEl.createDiv({ cls: 'usm-board' });
 		const epicColumns = this.flattenEpicColumns(model);
 		this.renderedColumns = epicColumns;
@@ -440,9 +465,16 @@ export class BoardRenderer {
 		// fixed column width (--usm-col-w) is defined in styles.css so a
 		// mobile media query can shrink it for small screens without
 		// changing this geometry logic.
-		const gridCols = `repeat(${epicColumns.length}, var(--usm-col-w))`;
-		this.renderHeaderBlock(board, model, gridCols);
-		this.renderReleaseSections(board, model, epicColumns, gridCols);
+		if (epicColumns.length > 0) {
+			const gridCols = `repeat(${epicColumns.length}, var(--usm-col-w))`;
+			this.renderHeaderBlock(board, model, gridCols);
+			this.renderReleaseSections(board, model, epicColumns, gridCols);
+		} else {
+			// Empty board: no columns — still render the release section list +
+			// the "+ Add release" button so the first release can be added (T019).
+			const releases = board.createDiv({ cls: 'usm-board-releases' });
+			this.renderReleaseAddButton(releases);
+		}
 	}
 
 	/**
@@ -476,7 +508,6 @@ export class BoardRenderer {
 			this.renderHeaderContent(cell, 'activity', activity.activity, model);
 			this.wireActivityDrag(cell, activity.activity, activityIndex, model);
 			activityIndex += 1;
-			this.addReservedSlots(cell);
 		}
 
 		// Row 2: Task cells span their Epic children's columns.
@@ -492,7 +523,6 @@ export class BoardRenderer {
 				this.renderHeaderContent(cell, 'task', task.task, model);
 				this.wireTaskDrag(cell, task.task, taskIndex, model);
 				taskIndex += 1;
-				this.addReservedSlots(cell);
 			}
 		}
 
@@ -507,7 +537,6 @@ export class BoardRenderer {
 					this.renderHeaderContent(cell, 'epic', epic, model);
 					this.wireEpicDrag(cell, epic, epicIndex, model);
 					epicIndex += 1;
-					this.addReservedSlots(cell);
 				}
 			}
 		}
@@ -568,8 +597,39 @@ export class BoardRenderer {
 						this.renderCard(cards, entry, key);
 					}
 				}
+				// "+ Add story" button aligned to the bottom of the column (T017).
+				if (this.onAddStory !== undefined) {
+					const addBtn = column.createEl('button', { cls: 'usm-add-story-btn' });
+					addBtn.setText(t('add.story'));
+					addBtn.addEventListener('click', (evt) => {
+						evt.stopPropagation();
+						this.onAddStory?.({
+							activityKey: epicColumn.activityKey,
+							taskKey: epicColumn.taskKey,
+							epicKey: epicColumn.epicKey,
+							releaseKey,
+						});
+					});
+				}
 			});
 		}
+		this.renderReleaseAddButton(releases);
+	}
+
+	/**
+	 * The "+ Add release" button below the last release (T019); always
+	 * rendered so the first release can be added on an empty board.
+	 */
+	private renderReleaseAddButton(releases: HTMLElement): void {
+		if (this.onAddRelease === undefined) {
+			return;
+		}
+		const btn = releases.createEl('button', { cls: 'usm-add-release-btn' });
+		btn.setText(t('add.release'));
+		btn.addEventListener('click', (evt) => {
+			evt.stopPropagation();
+			this.onAddRelease?.(null);
+		});
 	}
 
 	/**
@@ -604,7 +664,6 @@ export class BoardRenderer {
 		if (releaseIndex >= 0) {
 			this.wireReleaseDrag(title, releaseLabel, releaseIndex, model);
 		}
-		this.addReservedSlots(header);
 	}
 
 	/**
@@ -628,6 +687,7 @@ export class BoardRenderer {
 		if (linkPath === undefined) {
 			return;
 		}
+		title.setAttribute('data-usm-path', linkPath);
 		title.addClass('usm-draggable');
 		this.releaseCellOps.set(title, { sourcePath: linkPath, sourceBoundary: index });
 		startDrag({
@@ -737,12 +797,14 @@ export class BoardRenderer {
 		index: number,
 		model: GridModel,
 	): void {
-		if (this.onTaskDrop === undefined) {
-			return;
-		}
 		const key = normalizeKey(label);
 		const linkPath = model.headerLinks.get(`task:${key}`);
 		if (linkPath === undefined) {
+			return;
+		}
+		this.markLabelPath(cell, linkPath);
+		this.addHierarchyAddButton(cell, 'task', linkPath);
+		if (this.onTaskDrop === undefined) {
 			return;
 		}
 		cell.addClass('usm-draggable');
@@ -766,12 +828,14 @@ export class BoardRenderer {
 		index: number,
 		model: GridModel,
 	): void {
-		if (this.onActivityDrop === undefined) {
-			return;
-		}
 		const key = normalizeKey(label);
 		const linkPath = model.headerLinks.get(`activity:${key}`);
 		if (linkPath === undefined) {
+			return;
+		}
+		this.markLabelPath(cell, linkPath);
+		this.addHierarchyAddButton(cell, 'activity', linkPath);
+		if (this.onActivityDrop === undefined) {
 			return;
 		}
 		cell.addClass('usm-draggable');
@@ -795,12 +859,14 @@ export class BoardRenderer {
 		index: number,
 		model: GridModel,
 	): void {
-		if (this.onEpicDrop === undefined) {
-			return;
-		}
 		const key = normalizeKey(label);
 		const linkPath = model.headerLinks.get(`epic:${key}`);
 		if (linkPath === undefined) {
+			return;
+		}
+		this.markLabelPath(cell, linkPath);
+		this.addHierarchyAddButton(cell, 'epic', linkPath);
+		if (this.onEpicDrop === undefined) {
 			return;
 		}
 		cell.addClass('usm-draggable');
@@ -835,15 +901,38 @@ export class BoardRenderer {
 
 
 	/**
-	 * Append the reserved DnD handle and add/remove button slot to `parent`
-	 * (FR-034, research R-21). Both elements are structurally present but
-	 * inert: no event listeners are attached, and the stylesheet hides them
-	 * (T015). They give future features (drag-and-drop, add/remove) their
-	 * structural home without implementing any behavior in this iteration.
+	 * Mark the cell's label span as the inline-edit target for the note
+	 * at `path` (T017–T019): starts an inline edit of the new object.
 	 */
-	private addReservedSlots(parent: HTMLElement): void {
-		parent.createDiv({ cls: 'usm-dnd-handle' });
-		parent.createDiv({ cls: 'usm-add-remove-slot' });
+	private markLabelPath(cell: HTMLElement, path: string): void {
+		const label = cell.querySelector('.usm-header-label');
+		if (label !== null) {
+			label.setAttribute('data-usm-path', path);
+		}
+	}
+
+	/**
+	 * Add the hover/focus "+" button on the right side of a hierarchy object
+	 * header (T018). Hidden until the cell is hovered/focused via CSS.
+	 */
+	private addHierarchyAddButton(
+		cell: HTMLElement,
+		level: 'activity' | 'task' | 'epic',
+		sourcePath: string,
+	): void {
+		if (this.onAddHierarchy === undefined) {
+			return;
+		}
+		const btn = cell.createEl('button', { cls: 'usm-add-btn' });
+		btn.setText('+');
+		btn.setAttribute('aria-label', t(`add.${level}`));
+		btn.addEventListener('click', (evt) => {
+			evt.stopPropagation();
+			this.onAddHierarchy?.(level, sourcePath);
+		});
+		btn.addEventListener('keydown', (evt) => {
+			evt.stopPropagation();
+		});
 	}
 }
 

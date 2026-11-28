@@ -68,6 +68,9 @@ export function createStoryCard(
 	// note-derived title inert (FR-016).
 	const header = card.createDiv({ cls: 'usm-story-card-header' });
 	header.setText(entry.title);
+	if (entry.targetPath !== null) {
+		header.setAttribute('data-usm-path', entry.targetPath);
+	}
 
 	// Footer: the Release badge (FR-010 — Release value only in the MVP).
 	// The footer is always present for consistent card height; the badge is
@@ -94,7 +97,10 @@ export function createStoryCard(
 	// Interactive card: click / Enter / Space opens the linked note (FR-019).
 	card.setAttribute('role', 'button');
 	card.setAttribute('tabindex', '0');
-	card.addEventListener('click', () => {
+	card.addEventListener('click', (evt) => {
+		if ((evt.target as Element).closest('.usm-inline-edit') !== null) {
+			return;
+		}
 		openNote(targetPath);
 	});
 	card.addEventListener('keydown', (evt) => {

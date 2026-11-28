@@ -264,31 +264,56 @@ describe('T012 — reserved DOM for future features (FR-034, R-21)', () => {
 		}
 	});
 
-	it('header cells contain a reserved DnD handle', () => {
-		const container = renderModel(buildFixtureModel());
+	it('linked header cells contain a working hover/focus add button (T018)', () => {
+		const container = document.createElement('div');
+		container.className = 'usm-board-map';
+		new BoardRenderer(
+			container,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			() => {},
+		).render(buildFixtureModel());
 		const cells = container.querySelectorAll(
 			'.usm-header-cell--activity, .usm-header-cell--task, .usm-header-cell--epic',
 		);
 		expect(cells.length).toBeGreaterThan(0);
+		let linked = 0;
 		for (const cell of Array.from(cells)) {
-			expect(cell.querySelector('.usm-dnd-handle')).not.toBeNull();
+			const addBtn = cell.querySelector('.usm-add-btn');
+			const label = cell.querySelector('.usm-header-label');
+			if (label?.getAttribute('data-usm-path') !== null) {
+				linked++;
+				expect(addBtn).not.toBeNull();
+			}
 		}
+		// At least one cell must be a resolvable link (the fixture board
+		// resolves real notes); unassigned cells are inert by design.
+		expect(linked).toBeGreaterThan(0);
 	});
 
-	it('header cells and release headers contain reserved add/remove button slots', () => {
-		const container = renderModel(buildFixtureModel());
-		const cells = container.querySelectorAll(
-			'.usm-header-cell--activity, .usm-header-cell--task, .usm-header-cell--epic',
-		);
-		expect(cells.length).toBeGreaterThan(0);
-		for (const cell of Array.from(cells)) {
-			expect(cell.querySelector('.usm-add-remove-slot')).not.toBeNull();
-		}
-		const headers = container.querySelectorAll('.usm-release-header');
-		expect(headers.length).toBeGreaterThan(0);
-		for (const header of Array.from(headers)) {
-			expect(header.querySelector('.usm-add-remove-slot')).not.toBeNull();
-		}
+	it('the board renders an "+ Add release" button (T019)', () => {
+		const container = document.createElement('div');
+		container.className = 'usm-board-map';
+		new BoardRenderer(
+			container,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			() => {},
+		).render(buildFixtureModel());
+		const btn = container.querySelector('.usm-add-release-btn');
+		expect(btn).not.toBeNull();
+		expect(btn?.textContent).toContain('Add release');
 	});
 
 	it('interacting with a reserved handle produces no observable DOM change', () => {
