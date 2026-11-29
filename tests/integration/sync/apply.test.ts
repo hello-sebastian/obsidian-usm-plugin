@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, statSync } from 'node:fs';
+import { chmodSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -25,6 +25,17 @@ function run(args: string[]): { code: number; stdout: string; stderr: string } {
 
 function readJson(p: string): any {
 	return JSON.parse(readFileSync(p, 'utf8'));
+}
+
+interface ApplyOutput {
+	status: string;
+	operations?: Array<{ opId: string }>;
+	refused?: Array<{ opId: string; reason: string }>;
+	stateFile?: string;
+}
+
+function readOutput(stdout: string): ApplyOutput {
+	return JSON.parse(stdout) as ApplyOutput;
 }
 
 function writePlan(manifest: Manifest, ops: Array<Record<string, unknown>>) {
@@ -70,7 +81,7 @@ describe('apply.ts confirmed apply', () => {
 		const p = readJson(planPath);
 		const r = run(['--plan', planPath, '--confirm', p.planHash]);
 		expect(r.code).toBe(0);
-		const out = JSON.parse(r.stdout);
+		const out = readOutput(r.stdout);
 		expect(out.status).toBe('applied');
 		expect(out.operations).toContainEqual({ opId: 'op-1', status: 'applied' });
 		expect(out.stateFile).toBe('sync-state.json');
@@ -137,10 +148,130 @@ describe('apply.ts confirmed apply', () => {
 		writeFileSync(planPath, JSON.stringify(fresh.value, null, 2));
 		const r = run(['--plan', planPath, '--confirm', fresh.value.planHash]);
 		expect(r.code).toBe(1);
-		const out = JSON.parse(r.stdout);
+		const out = readOutput(r.stdout);
 		expect(out.status).toBe('failed');
 		expect(out.refused).toContainEqual({ opId: 'op-1', reason: expect.stringContaining('selector') });
 		expect(readFileSync(cssPath, 'utf8')).toBe(before); // unchanged
+	});
+
+	it('failed status carries no operations (nothing was written)', () => {
+		const m = JSON.parse(readFileSync(manifestPath, 'utf8')) as Manifest;
+		const fresh = buildPlan({
+			intent: { direction: 'code-to-figma', summary: 'x' },
+			ops: [{ id: 'op-1', type: 'mechanical', component: 'icon-frame', description: 'd', details: { kind: 'css-class-insert', file: 'styles.css', selector: '.usm-story-card', declarations: 'color: var(--text-normal);' } }],
+			manifest: m,
+			runId: 'run-test-apply-3',
+			now: '2026-11-29T00:00:00Z',
+		});
+		if (!fresh.ok) throw new Error('fresh plan build failed');
+		writeFileSync(planPath, JSON.stringify(fresh.value, null, 2));
+		const r = run(['--plan', planPath, '--confirm', fresh.value.planHash]);
+		expect(r.code).toBe(1);
+		const out = readOutput(r.stdout);
+		expect(out.status).toBe('failed');
+		expect(out.operations).toEqual([]);
+	});
+
+	it('absolute CSS path in a plan → exit 1, nothing written', () => {
+		const m = JSON.parse(readFileSync(manifestPath, 'utf8')) as Manifest;
+		const fresh = buildPlan({
+			intent: { direction: 'code-to-figma', summary: 'x' },
+			ops: [{ id: 'op-1', type: 'mechanical', component: 'icon-frame', description: 'd', details: { kind: 'css-class-insert', file: '/tmp/outside-repo.css', selector: '.usm-evil', declarations: 'color: var(--text-normal);' } }],
+			manifest: m,
+			runId: 'run-test-apply-4',
+			now: '2026-11-29T00:00:00Z',
+		});
+		if (!fresh.ok) throw new Error('fresh plan build failed');
+		writeFileSync(planPath, JSON.stringify(fresh.value, null, 2));
+		const r = run(['--plan', planPath, '--confirm', fresh.value.planHash]);
+		expect(r.code).toBe(1);
+		const out = readOutput(r.stdout);
+		expect(out.refused?.[0]?.reason).toContain('invalid file path');
+		expect(readFileSync(cssPath, 'utf8')).not.toContain('.usm-evil');
+	});
+
+	it('dot-dot CSS path in a plan → exit 1, nothing written', () => {
+		const m = JSON.parse(readFileSync(manifestPath, 'utf8')) as Manifest;
+		const fresh = buildPlan({
+			intent: { direction: 'code-to-figma', summary: 'x' },
+			ops: [{ id: 'op-1', type: 'mechanical', component: 'icon-frame', description: 'd', details: { kind: 'css-class-insert', file: '../escape.css', selector: '.usm-evil', declarations: 'color: var(--text-normal);' } }],
+			manifest: m,
+			runId: 'run-test-apply-5',
+			now: '2026-11-29T00:00:00Z',
+		});
+		if (!fresh.ok) throw new Error('fresh plan build failed');
+		writeFileSync(planPath, JSON.stringify(fresh.value, null, 2));
+		const r = run(['--plan', planPath, '--confirm', fresh.value.planHash]);
+		expect(r.code).toBe(1);
+		expect(readFileSync(cssPath, 'utf8')).not.toContain('.usm-evil');
+	});
+
+	it('two CSS ops on the same file in one plan → both rules land', () => {
+		const m = JSON.parse(readFileSync(manifestPath, 'utf8')) as Manifest;
+		const fresh = buildPlan({
+			intent: { direction: 'code-to-figma', summary: 'x' },
+			ops: [
+				{ id: 'op-1', type: 'mechanical', component: 'icon-frame', description: 'd', details: { kind: 'css-class-insert', file: 'styles.css', selector: '.usm-alpha', declarations: 'color: var(--text-normal);' } },
+				{ id: 'op-2', type: 'mechanical', component: 'icon-frame', description: 'd', details: { kind: 'css-class-insert', file: 'styles.css', selector: '.usm-beta', declarations: 'color: var(--text-muted);' } },
+			],
+			manifest: m,
+			runId: 'run-test-apply-6',
+			now: '2026-11-29T00:00:00Z',
+		});
+		if (!fresh.ok) throw new Error('fresh plan build failed');
+		writeFileSync(planPath, JSON.stringify(fresh.value, null, 2));
+		const r = run(['--plan', planPath, '--confirm', fresh.value.planHash]);
+		expect(r.code).toBe(0);
+		const css = readFileSync(cssPath, 'utf8');
+		expect(css).toContain('.usm-alpha {');
+		expect(css).toContain('.usm-beta {');
+	});
+
+	it('mechanical op referencing a missing component → exit 1, nothing written', () => {
+		const m = JSON.parse(readFileSync(manifestPath, 'utf8')) as Manifest;
+		const fresh = buildPlan({
+			intent: { direction: 'code-to-figma', summary: 'x' },
+			ops: [{ id: 'op-1', type: 'mechanical', component: 'does-not-exist', description: 'd', details: { kind: 'css-class-insert', file: 'styles.css', selector: '.usm-alpha', declarations: 'color: var(--text-normal);' } }],
+			manifest: m,
+			runId: 'run-test-apply-7',
+			now: '2026-11-29T00:00:00Z',
+		});
+		if (!fresh.ok) throw new Error('fresh plan build failed');
+		writeFileSync(planPath, JSON.stringify(fresh.value, null, 2));
+		const before = readFileSync(cssPath, 'utf8');
+		const r = run(['--plan', planPath, '--confirm', fresh.value.planHash]);
+		expect(r.code).toBe(1);
+		const out = readOutput(r.stdout);
+		expect(out.refused?.[0]?.reason).toContain('not in the manifest');
+		expect(readFileSync(cssPath, 'utf8')).toBe(before);
+	});
+
+	it('sync-state missing lastSyncRunId → exit 2 (state not trustable for E-24)', () => {
+		const state = readJson(statePath) as Record<string, unknown>;
+		delete state.lastSyncRunId;
+		writeFileSync(statePath, JSON.stringify(state, null, 2));
+		const p = readJson(planPath) as { planHash: string };
+		const r = run(['--plan', planPath, '--confirm', p.planHash]);
+		expect(r.code).toBe(2);
+	});
+
+	it('manifest save failure → exit 1, CSS rolled back, files unchanged', () => {
+		chmodSync(manifestPath, 0o444);
+		try {
+			const before = readFileSync(cssPath, 'utf8');
+			const stateBefore = readFileSync(statePath, 'utf8');
+			const p = readJson(planPath) as { planHash: string };
+			const r = run(['--plan', planPath, '--confirm', p.planHash]);
+			expect(r.code).toBe(1);
+			const out = readOutput(r.stdout);
+			expect(out.status).toBe('failed');
+			expect(readFileSync(cssPath, 'utf8')).toBe(before);
+			expect(readFileSync(statePath, 'utf8')).toBe(stateBefore);
+			const m = JSON.parse(readFileSync(manifestPath, 'utf8')) as { components: unknown[] };
+			expect(m.components.length).toBeGreaterThan(0);
+		} finally {
+			chmodSync(manifestPath, 0o644);
+		}
 	});
 
 	it('idempotent re-run → second invocation refuses (never double-apply), files unchanged', () => {
