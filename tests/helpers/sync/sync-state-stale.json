@@ -1,0 +1,10 @@
+{
+	"version": "1",
+	"lastSyncRunId": "run-2026-11-28T21-05-12Z-a3f9",
+	"lastSyncAt": "2026-11-28T21:05:12Z",
+	"manifestHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+	"components": {
+		"story": { "lastSyncedAt": "2026-11-28T21:05:12Z", "status": "in-sync" },
+		"icon-frame": { "lastSyncedAt": "2026-11-28T21:05:12Z", "status": "in-sync" }
+	}
+}

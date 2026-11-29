@@ -1,0 +1,20 @@
+.usm-story-card {
+	background: var(--background-primary);
+	color: var(--text-normal);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: 0 1px 2px var(--background-modifier-box-shadow);
+	border-radius: var(--radius-m);
+	padding: var(--size-4-2);
+	grid-column: var(--usm-col);
+	grid-row: var(--usm-row);
+}
+
+.usm-board {
+	--usm-grid-cols: 4;
+	display: grid;
+	grid-template-columns: repeat(var(--usm-grid-cols), 1fr);
+	gap: var(--size-4-1);
+	height: var(--usm-header-h);
+	width: calc(100% - var(--usm-col-w));
+	overflow: auto;
+}

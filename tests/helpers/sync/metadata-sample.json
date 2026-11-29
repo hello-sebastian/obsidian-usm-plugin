@@ -1,0 +1,48 @@
+{
+	"fileKey": "J3R2VCQfxw6crtOqMm76yY",
+	"nodeId": "175:232",
+	"components": [
+		{ "nodeId": "7:16", "name": "Story", "kind": "symbol", "nested": null },
+		{ "nodeId": "7:14", "name": "Chips", "kind": "symbol", "nested": null },
+		{ "nodeId": "13:1918", "name": "Top instance - Activity, Task, Epic", "kind": "symbol", "nested": null },
+		{ "nodeId": "21:1978", "name": "Task Column", "kind": "symbol", "nested": null },
+		{
+			"nodeId": "25:1995",
+			"name": "Icon frame",
+			"kind": "frame",
+			"nested": {
+				"symbols": ["25:2036", "25:2040"],
+				"icons": [
+					"Diary",
+					"Body",
+					"Error",
+					"Mail",
+					"Close",
+					"Back arrow",
+					"Search",
+					"Rotate",
+					"Chevron Backward",
+					"Chevron Forward",
+					"Backspace",
+					"Fingerprint",
+					"Fingerprint Off",
+					"Cropfree",
+					"Account",
+					"Undo",
+					"More vertical",
+					"Gesture",
+					"Draw",
+					"Eraser"
+				],
+				"sizeAxes": ["Regular", "Small"],
+				"fillAxes": ["True", "False"],
+				"activeAxes": ["True", "False"]
+			}
+		},
+		{ "nodeId": "57:191", "name": "Release header", "kind": "frame", "nested": null },
+		{ "nodeId": "59:901", "name": "Release", "kind": "frame", "nested": null }
+	],
+	"variablesUsed": 18,
+	"variablesDead": 141,
+	"duplicates": [{ "nodeId": "25:2036", "pairedWith": "25:2040" }]
+}
