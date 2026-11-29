@@ -101,6 +101,23 @@ describe('report.ts CLI', () => {
 		expect(JSON.parse(r.stdout).components).toHaveLength(7);
 	});
 
+	it('components[] carry figmaNodeId + devModeUrl computed from metadata fileKey (T018)', () => {
+		const out = JSON.parse(run(baseArgs()).stdout);
+		for (const c of out.components) {
+			expect(typeof c.figmaNodeId).toBe('string');
+			expect(c.devModeUrl).toBe(`https://www.figma.com/design/J3R2VCQfxw6crtOqMm76yY?node-id=${c.figmaNodeId.replace(/:/g, '-')}`);
+		}
+	});
+
+	it('unmapped entry → figmaNodeId + devModeUrl null, never a fabricated URL', () => {
+		const r = run(['--manifest', join(FIXTURES, 'manifest-unmapped.json'), '--state', join(FIXTURES, 'sync-state-stale.json'), '--figma', join(FIXTURES, 'metadata-sample.json')]);
+		expect(r.code).toBe(0);
+		const out = JSON.parse(r.stdout);
+		const button = out.components.find((c: { id: string }) => c.id === 'button');
+		expect(button.figmaNodeId).toBeNull();
+		expect(button.devModeUrl).toBeNull();
+	});
+
 	it('reports session-side Figma metadata counts as-is (variablesUsed/variablesDead, never fixed)', () => {
 		const out = JSON.parse(run(baseArgs()).stdout);
 		expect(out.variablesUsed).toBe(18);

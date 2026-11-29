@@ -78,7 +78,9 @@ JSON, shape:
       "reasons": ["manifest-hash-mismatch", "variant-coverage-gap"],
       "duplicates": [{ "nodeId": "25:2036", "pairedWith": "25:2040" }],
       "lastSyncedAt": null,
-      "variantCoverage": "partial"
+      "variantCoverage": "partial",
+      "figmaNodeId": "25:1995",
+      "devModeUrl": "https://www.figma.com/design/<fileKey>?node-id=25-1995"
     }
   ],
   "unmapped": ["button"],
@@ -87,6 +89,8 @@ JSON, shape:
 ```
 
 - `fresh` — true when the manifest hash and sync-state hash match. A stale/corrupt manifest → `fresh: false` + `warnings`, never a silent pass.
+- `components[].figmaNodeId` — **required**, the component's Figma node id from the manifest, or `null` when the entry is unmapped.
+- `components[].devModeUrl` — **required**, `null` when `figmaNodeId` is null; otherwise the clickable dev-mode link `https://www.figma.com/design/<fileKey>?node-id=<nodeId with : → ->` computed from the metadata's `fileKey` + the component's `figmaNodeId`. Never hand-typed.
 - `components[].status` — one of `in-sync | out-of-date | unmapped | unknown` (the spec's 4-state set).
 - `components[].reasons[]` — machine-readable reasons (`missing-figma-node`, `missing-code-path`, `manifest-hash-mismatch`, `variant-coverage-gap`, `duplicate-node-id`, `unmapped-entry`, `unknown-variant-axis`).
 - `unmapped` — components in the manifest with `figmaNodeId: null` (e.g. future Button), or code files without a manifest entry. Always reported, never silently accepted.

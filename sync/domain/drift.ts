@@ -73,6 +73,10 @@ export interface DriftComponent {
 	readonly duplicates: readonly Duplicate[];
 	readonly lastSyncedAt: string | null;
 	readonly variantCoverage: string;
+	/** The component's Figma node id (null when unmapped). */
+	readonly figmaNodeId: string | null;
+	/** Clickable dev-mode URL computed from metadata fileKey + nodeId (null when unmapped). */
+	readonly devModeUrl: string | null;
 }
 
 export interface DriftReport {
@@ -108,6 +112,10 @@ function runIdFor(now: string): string {
 	const compact = now.replace(/[^0-9A-Za-z]/g, '').slice(0, 15);
 	const rand = randomBytes(3).toString('hex');
 	return `run-${compact}-${rand}`;
+}
+
+export function devModeUrlFor(fileKey: string, nodeId: string): string {
+	return `https://www.figma.com/design/${fileKey}?node-id=${nodeId.replace(/:/g, '-')}`;
 }
 
 function nestedContains(comp: FigmaComponent | undefined, nodeId: string): boolean {
@@ -215,6 +223,8 @@ export function computeDrift(
 			duplicates,
 			lastSyncedAt: c.lastSyncedAt, // from manifest, never sync-state alone
 			variantCoverage: c.variantCoverage,
+			figmaNodeId: c.figmaNodeId,
+			devModeUrl: c.figmaNodeId !== null ? devModeUrlFor(figmaMetadata.fileKey, c.figmaNodeId) : null,
 		};
 	});
 

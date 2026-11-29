@@ -26,6 +26,28 @@ function freshState(m: Manifest): SyncState {
 
 const alwaysResolves = () => true;
 
+describe('computeDrift — Figma visual references (T018)', () => {
+	it('every mapped component carries figmaNodeId + devModeUrl computed from metadata fileKey (never hand-typed)', () => {
+		const m = manifest();
+		const r = computeDrift(m, freshState(m), metadata(), { codePathResolver: alwaysResolves });
+		for (const c of r.components) {
+			expect(typeof c.figmaNodeId).toBe('string');
+			expect(c.devModeUrl).toBe(`https://www.figma.com/design/J3R2VCQfxw6crtOqMm76yY?node-id=${c.figmaNodeId!.replace(/:/g, '-')}`);
+		}
+		const icon = r.components.find((c) => c.id === 'icon-frame');
+		expect(icon?.figmaNodeId).toBe('25:1995');
+		expect(icon?.devModeUrl).toBe('https://www.figma.com/design/J3R2VCQfxw6crtOqMm76yY?node-id=25-1995');
+	});
+
+	it('unmapped entry (figmaNodeId null) → both fields null, never a fabricated URL', () => {
+		const m = JSON.parse(readFileSync(join(FIXTURES, 'manifest-unmapped.json'), 'utf8')) as Manifest;
+		const r = computeDrift(m, freshState(m), metadata(), { codePathResolver: alwaysResolves });
+		const button = r.components.find((c) => c.id === 'button');
+		expect(button?.figmaNodeId).toBeNull();
+		expect(button?.devModeUrl).toBeNull();
+	});
+});
+
 describe('computeDrift', () => {
 	it('produces a DriftReport with version/runId/timestamp/manifestHash/fresh/components/unmapped/warnings', () => {
 		const m = manifest();

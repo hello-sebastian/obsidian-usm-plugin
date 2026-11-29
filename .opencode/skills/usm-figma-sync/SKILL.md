@@ -58,7 +58,8 @@ by file — never as inline JSON — and **always** via `.cache/figma-sync-<ts>.
 (see Temp-file hygiene).
 
 1. **Read** — `node sync/scripts/report.ts --manifest design-system.map.json --state sync-state.json --figma <metadata>`
-   → drift report (per-component status/reasons, `unmapped[]`, `fresh`). Present it in chat.
+   → drift report (per-component status/reasons, `unmapped[]`, `fresh`). Present it in chat — per component, surface
+   the status/reasons **and** the clickable dev-mode reference (`figmaNodeId` / `devModeUrl`, null when unmapped) so the user can open the exact node.
 2. **Baseline (only when stale)** — if the report says `fresh: false` or the manifest hash
    no longer matches sync-state: `node sync/scripts/apply.ts --baseline-only --manifest design-system.map.json --state sync-state.json`
    → resets state to `unknown`/null + manifest `syncStatus: "unknown"` + appends an audit
@@ -82,7 +83,9 @@ by file — never as inline JSON — and **always** via `.cache/figma-sync-<ts>.
    edits it performed (never the plan's mechanical ops — those already landed).
 7. **Audit (always)** — build the final run record (`{ runId, timestamp, direction, outcome, scope[], ops[] }` —
    one op per proposal, `decision: "confirmed" | "rejected" | "pending" | "not-proposed"`,
-   `refusedBySafety: true` for safety-refused ops, `details` carrying the node reference/outcome)
+   `refusedBySafety: true` for safety-refused ops, `details` carrying the clickable node reference —
+   `figmaNodeId` + `devModeUrl` computed from the metadata's `fileKey` + the component's node id, never hand-typed —
+   plus any session-side outcome (file/diff/`op` kind))
    and append it: `node sync/scripts/apply.ts --audit-only --record <record.json>`.
    **Every run ends with this step** — confirmed, rejected, or pending.
 8. **Report** — show the final outcome in the chat session: what applied, what refused

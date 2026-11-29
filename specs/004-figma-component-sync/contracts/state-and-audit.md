@@ -53,7 +53,7 @@ Both files are append/update logs, never overwriteable: `sync-audit.json` is app
           "type": "mechanical",
           "component": "icon-frame",
           "description": "Add .usm-icon-frame class to styles.css",
-          "details": { "file": "styles.css", "diff": "..." },
+          "details": { "file": "styles.css", "figmaNodeId": "25:1995", "devModeUrl": "https://www.figma.com/design/<fileKey>?node-id=25-1995", "diff": "..." },
           "decision": "confirmed",
           "refusedBySafety": false,
           "hash": "sha256:<hash of the exact op JSON shown to the user>"
@@ -78,6 +78,7 @@ Both files are append/update logs, never overwriteable: `sync-audit.json` is app
 - `runs[].ops[].decision` — **required**. `confirmed | rejected | pending | not-proposed`.
 - `runs[].ops[].refusedBySafety` — **required**, boolean. True means the deterministic layer refused the op (safety rules) — never silently applied.
 - `runs[].ops[].hash` — **required**, hash of the exact op JSON shown to the user — the confirmation anchor.
+- `runs[].ops[].details` — **optional** object; when present, carries the clickable Figma reference — `figmaNodeId` + `devModeUrl` (`https://www.figma.com/design/<fileKey>?node-id=<nodeId with : → ->`, computed from the metadata's `fileKey` + the component's node id — never hand-typed) plus any session-side outcome (file/diff/`op` kind). Never carries tokens, secrets, or vault contents beyond what the user confirmed.
 
 **Append rules** (E-21):
 - If the audit file is missing/empty → created fresh, valid, empty-but-appendable.

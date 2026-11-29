@@ -124,7 +124,7 @@ describe('session-flow rehearsal', () => {
 
 		// 4. run record — one op per proposal, refused/pending/rejected recorded but never applied
 		const recordOps = [
-			{ opId: 'op-1', type: 'mechanical' as const, component: 'icon-frame', description: 'Add .usm-rehearsal class to styles.css', decision: 'confirmed' as const, refusedBySafety: false, details: { file: 'styles.css', figmaNodeId: '25:1995' } },
+			{ opId: 'op-1', type: 'mechanical' as const, component: 'icon-frame', description: 'Add .usm-rehearsal class to styles.css', decision: 'confirmed' as const, refusedBySafety: false, details: { file: 'styles.css', figmaNodeId: '25:1995', devModeUrl: 'https://www.figma.com/design/J3R2VCQfxw6crtOqMm76yY?node-id=25-1995' } },
 			{ opId: 'op-2', type: 'judgment' as const, component: 'icon-frame', description: 'Confirm follow-up icon crop intent', decision: 'pending' as const, refusedBySafety: false },
 			{ opId: 'op-3', type: 'judgment' as const, component: 'story', description: 'Optional story tweak (user rejected)', decision: 'rejected' as const, refusedBySafety: false },
 			{ opId: 'op-4', type: 'figma-mutation' as const, component: 'release-header', description: 'Attempt redraw of the release header', decision: 'confirmed' as const, refusedBySafety: true },
@@ -166,6 +166,12 @@ describe('session-flow rehearsal', () => {
 		expect(op1.decision).toBe('confirmed');
 		expect(op1.refusedBySafety).toBe(false);
 		expect(op1.hash).toBe(expected.ops.find((o) => o.opId === 'op-1')!.hash);
+
+		// (f) the audited op details carry the clickable node reference (T018)
+		expect(op1.details).toMatchObject({
+			figmaNodeId: '25:1995',
+			devModeUrl: 'https://www.figma.com/design/J3R2VCQfxw6crtOqMm76yY?node-id=25-1995',
+		});
 
 		// (c) rejected/pending ops recorded with their decision, never applied
 		expect(auditRun.ops.find((o: any) => o.opId === 'op-2').decision).toBe('pending');
