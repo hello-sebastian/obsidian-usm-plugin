@@ -27,7 +27,7 @@
 
 **Purpose**: Toolchain skeleton the deterministic layer will live in. No behavior yet.
 
-- [ ] T001 Create the `sync/` skeleton and confirm the toolchain covers it. Create `sync/domain/`, `sync/lib/`, `sync/scripts/` (each with a short `// TODO: filled by later tasks` note or a doc-comment-free placeholder), `tests/unit/sync/`, `tests/integration/sync/`, `tests/helpers/sync/`. Add `.cache/` to `.gitignore` (the skill passes Figma metadata and intent via `.cache/figma-sync-<ts>.json` — it must never be committed, never outlive the run — C2). Verify: `tsconfig.json` already covers `sync/**` (`noEmit: true` + `allowImportingTsExtensions: true`, already in effect — do not re-add); `vitest.config.ts` `include: ['tests/**/*.test.ts']` picks up `tests/unit/sync/*`; `node --version` is 26.x. `tsc -noEmit` still passes (nothing to compile yet). Per plan.md "Project Structure" + "Runtime note".
+- [X] T001 Create the `sync/` skeleton and confirm the toolchain covers it. Create `sync/domain/`, `sync/lib/`, `sync/scripts/` (each with a short `// TODO: filled by later tasks` note or a doc-comment-free placeholder), `tests/unit/sync/`, `tests/integration/sync/`, `tests/helpers/sync/`. Add `.cache/` to `.gitignore` (the skill passes Figma metadata and intent via `.cache/figma-sync-<ts>.json` — it must never be committed, never outlive the run — C2). Verify: `tsconfig.json` already covers `sync/**` (`noEmit: true` + `allowImportingTsExtensions: true`, already in effect — do not re-add); `vitest.config.ts` `include: ['tests/**/*.test.ts']` picks up `tests/unit/sync/*`; `node --version` is 26.x. `tsc -noEmit` still passes (nothing to compile yet). Per plan.md "Project Structure" + "Runtime note".
 
 ---
 
