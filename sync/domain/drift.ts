@@ -5,6 +5,7 @@
  * sync-state never reads as `in-sync`; nothing is silently accepted; unmapped
  * either side and duplicates always surfaced. Read-only (never mutates inputs).
  */
+import { randomBytes } from 'node:crypto';
 import { hashManifest, type ComponentEntry, type Manifest, type SyncStatus, type VariantKind } from './manifest.ts';
 
 export type DriftReason =
@@ -103,12 +104,10 @@ const KIND_TO_NESTED: Partial<Record<VariantKind, keyof FigmaNested>> = {
 	active: 'activeAxes',
 };
 
-function runIdFor(now: string, seed: string): string {
+function runIdFor(now: string): string {
 	const compact = now.replace(/[^0-9A-Za-z]/g, '').slice(0, 15);
-	let h = 0;
-	for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
-	const short = h.toString(16).padStart(4, '0').slice(0, 4);
-	return `run-${compact}-${short}`;
+	const rand = randomBytes(3).toString('hex');
+	return `run-${compact}-${rand}`;
 }
 
 function nestedContains(comp: FigmaComponent | undefined, nodeId: string): boolean {
@@ -228,7 +227,7 @@ export function computeDrift(
 
 	return {
 		version: '1',
-		runId: ctx.runId ?? runIdFor(now, manifestHash),
+		runId: ctx.runId ?? runIdFor(now),
 		timestamp: now,
 		manifestHash,
 		fresh,

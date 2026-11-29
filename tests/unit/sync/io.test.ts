@@ -122,9 +122,13 @@ describe('repo-root path resolution', () => {
 		mkdirSync(nm, { recursive: true });
 		writeFileSync(join(sub, 'a.ts'), '');
 		writeFileSync(join(nm, 'b.ts'), '');
+		const tv = join(dir, 'test-vault', 'notes');
+		mkdirSync(tv, { recursive: true });
+		writeFileSync(join(tv, 'n.md'), '');
 		const files = listFiles(dir);
 		expect(files).toContain('top.txt');
 		expect(files).toContain('src/a.ts');
 		expect(files.some((f) => f.includes('node_modules'))).toBe(false);
+		expect(files.some((f) => f.includes('test-vault'))).toBe(false);
 	});
 });

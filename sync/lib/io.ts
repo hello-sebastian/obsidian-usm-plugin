@@ -92,7 +92,7 @@ export function appendAuditRecord(path: string, record: unknown): Result<void> {
 	}
 }
 
-const SKIP_DIRS = new Set(['node_modules', '.git', '.codegraph', 'dist', '.cache']);
+const SKIP_DIRS = new Set(['node_modules', '.git', '.codegraph', 'dist', '.cache', 'test-vault']);
 
 /** List repo-relative files (POSIX separators), skipping VCS/dependency dirs. */
 export function listFiles(repoRoot: string): string[] {

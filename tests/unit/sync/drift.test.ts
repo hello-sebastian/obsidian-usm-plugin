@@ -40,6 +40,14 @@ describe('computeDrift', () => {
 		expect(Array.isArray(r.warnings)).toBe(true);
 	});
 
+	it('default runId is unique per invocation', () => {
+		const m = manifest();
+		const r1 = computeDrift(m, freshState(m), metadata(), { codePathResolver: alwaysResolves, now: '2026-11-29T00:00:00Z' });
+		const r2 = computeDrift(m, freshState(m), metadata(), { codePathResolver: alwaysResolves, now: '2026-11-29T00:00:00Z' });
+		expect(r1.runId).not.toBe(r2.runId);
+		expect(r1.runId).toMatch(/^run-/);
+	});
+
 	it('per-component status from the 4-state set', () => {
 		const m = manifest();
 		const r = computeDrift(m, freshState(m), metadata(), { codePathResolver: alwaysResolves });

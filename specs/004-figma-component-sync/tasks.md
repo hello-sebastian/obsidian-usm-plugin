@@ -49,7 +49,6 @@
   - `styles-hex.css` — a styles.css sample containing a hardcoded hex literal (SC-004 regression case)
   - `styles-tokens.css` — a styles.css sample of var-only + structural-geometry usage (the passing case)
   - `sync-state-stale.json` — a state file whose `manifestHash` does not match the manifest (stale-baseline trigger, E-8)
-  - `audit-corrupt.json` — a truncated/corrupt audit file for the E-21 refusal path
   All fixtures are committed (they are test evidence, not runtime data). No code depends on fixture contents beyond the contract shape.
 
 **Checkpoint**: Foundation ready — user story implementation can now begin.

@@ -12,30 +12,15 @@
 import { computeDrift, type FigmaMetadata, type SyncState } from '../domain/drift.ts';
 import { isErr, syncError } from '../domain/errors.ts';
 import { resolveCodePaths, validateManifest, type Manifest } from '../domain/manifest.ts';
+import { emitJson, parseCliArgs } from '../lib/cli.ts';
 import { listFiles, loadJsonFile, resolveRepoRoot } from '../lib/io.ts';
 
 function usage(): string {
 	return 'usage: node sync/scripts/report.ts --manifest <path> --state <path> --figma <file>';
 }
 
-function parseArgs(argv: string[]): { manifest?: string; state?: string; figma?: string; help: boolean } {
-	const out: { manifest?: string; state?: string; figma?: string; help: boolean } = { help: false };
-	for (let i = 0; i < argv.length; i++) {
-		const a = argv[i];
-		if (a === '--help' || a === '-h') out.help = true;
-		else if (a === '--manifest') out.manifest = argv[++i];
-		else if (a === '--state') out.state = argv[++i];
-		else if (a === '--figma') out.figma = argv[++i];
-	}
-	return out;
-}
-
-function emit(obj: unknown): void {
-	process.stdout.write(`${JSON.stringify(obj)}\n`);
-}
-
 function failInput(detail: string): number {
-	emit({ ok: false, error: syncError('missing-input', detail) });
+	emitJson({ ok: false, error: syncError('missing-input', detail) });
 	return 2;
 }
 
@@ -65,19 +50,19 @@ function validateFigmaMetadata(raw: unknown): FigmaMetadata | null {
 }
 
 function main(): number {
-	const args = parseArgs(process.argv.slice(2));
-	if (args.help) {
+	const { values, help } = parseCliArgs(process.argv.slice(2), ['--manifest', '--state', '--figma']);
+	if (help) {
 		process.stdout.write(`${usage()}\n`);
 		return 0;
 	}
-	if (!args.manifest || !args.state || !args.figma) {
+	if (!values.manifest || !values.state || !values.figma) {
 		return failInput(usage()); // missing required argument (incl. E-18 no metadata)
 	}
 
 	const repoRoot = resolveRepoRoot(undefined);
 
 	// manifest
-	const manifestInput = loadJsonFile(args.manifest);
+	const manifestInput = loadJsonFile(values.manifest);
 	if (isErr(manifestInput)) return failInput(manifestInput.error.detail);
 	const existingFiles = listFiles(repoRoot);
 	const mv = validateManifest(manifestInput.value, { repoRoot, existingFiles });
@@ -87,22 +72,22 @@ function main(): number {
 	const manifest: Manifest = mv.manifest;
 
 	// sync-state
-	const stateInput = loadJsonFile(args.state);
+	const stateInput = loadJsonFile(values.state);
 	if (isErr(stateInput)) return failInput(stateInput.error.detail);
 	const syncState = validateSyncState(stateInput.value);
-	if (!syncState) return failInput(`invalid sync-state (invalid-state): ${args.state}`);
+	if (!syncState) return failInput(`invalid sync-state (invalid-state): ${values.state}`);
 
 	// Figma metadata (session-supplied file; E-18)
-	const figmaInput = loadJsonFile(args.figma);
+	const figmaInput = loadJsonFile(values.figma);
 	if (isErr(figmaInput)) return failInput(figmaInput.error.detail);
 	const figmaMetadata = validateFigmaMetadata(figmaInput.value);
-	if (!figmaMetadata) return failInput(`missing/empty Figma metadata (missing-metadata E-18): ${args.figma}`);
+	if (!figmaMetadata) return failInput(`missing/empty Figma metadata (missing-metadata E-18): ${values.figma}`);
 
 	const report = computeDrift(manifest, syncState, figmaMetadata, {
 		codePathResolver: (c) => resolveCodePaths(c.codePaths, existingFiles).length > 0,
 	});
 
-	emit(report);
+	emitJson(report);
 	return 0;
 }
 
@@ -111,6 +96,6 @@ try {
 } catch (e) {
 	const msg = e instanceof Error ? e.message : 'unexpected error';
 	process.stderr.write(`${msg}\n`);
-	emit({ ok: false, error: { code: 'internal', detail: 'unexpected error' } });
+	emitJson({ ok: false, error: { code: 'internal', detail: 'unexpected error' } });
 	process.exit(3);
 }
