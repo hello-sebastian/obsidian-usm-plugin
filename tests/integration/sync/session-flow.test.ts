@@ -14,11 +14,13 @@
  * This is the SC-006 gate — a regression in apply.ts/audit.ts/plan.ts turns it red.
  */
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildAuditRecord } from '../../../sync/domain/audit.ts';
+import { computePlanHash } from '../../../sync/domain/plan.ts';
+import type { EditPlan } from '../../../sync/domain/plan.ts';
 
 const REPO = process.cwd();
 const FIXTURES = join(REPO, 'tests/helpers/sync');
@@ -36,9 +38,7 @@ function readJson(p: string): any {
 	return JSON.parse(readFileSync(p, 'utf8'));
 }
 
-function readStdout(stdout: string): any {
-	return JSON.parse(stdout);
-}
+const readStdout = (stdout: string): any => JSON.parse(stdout);
 
 function readRepoFile(name: string): string | null {
 	try {
@@ -64,7 +64,7 @@ afterEach(() => {
 	rmSync(dir, { recursive: true, force: true });
 });
 
-function runRehearsalLead(): { planRunId: string; planHash: string; plan: any; out: any } {
+function runRehearsalLead(): { planRunId: string } {
 	// 1. report.ts — fixture inputs; exit 0 (fresh:false is a warning, never a failure)
 	const report = run('report.ts', ['--manifest', 'design-system.map.json', '--state', 'sync-state.json', '--figma', 'figma-metadata.json']);
 	expect(report.code).toBe(0);
@@ -104,14 +104,14 @@ function runRehearsalLead(): { planRunId: string; planHash: string; plan: any; o
 	expect(applyOut.status).toBe('applied');
 	expect(applyOut.operations).toContainEqual({ opId: 'op-1', status: 'applied' });
 
-	return { planRunId: planOut.runId, planHash: planOut.planHash, plan: planOut, out: applyOut };
+	return { planRunId: planOut.runId };
 }
 
 describe('session-flow rehearsal', () => {
 	it('report → plan → apply → audit leaves a tamper-evident trail (SC-006)', () => {
 		const repoBefore = repoSnapshot();
 
-		const { planRunId, planHash } = runRehearsalLead();
+		const { planRunId } = runRehearsalLead();
 
 		// the mechanical edit landed, state updated, audit NOT written by the apply
 		expect(readFileSync(join(dir, 'styles.css'), 'utf8')).toContain('.usm-rehearsal {');
@@ -120,7 +120,7 @@ describe('session-flow rehearsal', () => {
 		expect(state.components['icon-frame'].status).toBe('in-sync');
 		const manifest = readJson(join(dir, 'design-system.map.json'));
 		expect(manifest.components.find((c: any) => c.id === 'icon-frame').syncStatus).toBe('in-sync');
-		expect(existsSyncSafe(join(dir, 'sync-audit.json'))).toBe(false);
+		expect(existsSync(join(dir, 'sync-audit.json'))).toBe(false);
 
 		// 4. run record — one op per proposal, refused/pending/rejected recorded but never applied
 		const recordOps = [
@@ -236,17 +236,44 @@ describe('session-flow rehearsal', () => {
 		// the confirmation gate is NOT a bypass of the safety layer — nothing is applied
 		const csBefore = readFileSync(join(dir, 'styles.css'), 'utf8');
 		const stBefore = readFileSync(join(dir, 'sync-state.json'), 'utf8');
+		const mfBefore = readFileSync(join(dir, 'design-system.map.json'), 'utf8');
 		const apply = run('apply.ts', ['--plan', 'plan-refused.json', '--confirm', planOut.planHash]);
 		expect(apply.code).toBe(1);
 		expect(readFileSync(join(dir, 'styles.css'), 'utf8')).toBe(csBefore);
 		expect(readFileSync(join(dir, 'sync-state.json'), 'utf8')).toBe(stBefore);
+		expect(readFileSync(join(dir, 'design-system.map.json'), 'utf8')).toBe(mfBefore);
+	});
+
+	it('a hand-tampered plan missing safetyVerdict is refused — nothing lands', () => {
+		writeFileSync(
+			join(dir, 'intent-tamper.json'),
+			JSON.stringify({
+				direction: 'code-to-figma',
+				summary: 'Tampered plan case',
+				ops: [
+					{ id: 'op-1', type: 'mechanical', component: 'icon-frame', description: 'Add .usm-tamper class', details: { kind: 'css-class-insert', file: 'styles.css', selector: '.usm-tamper', declarations: 'color: var(--text-normal);' } },
+				],
+			}),
+		);
+		const plan = run('plan.ts', ['--manifest', 'design-system.map.json', '--state', 'sync-state.json', '--figma', 'figma-metadata.json', '--intent', 'intent-tamper.json']);
+		expect(plan.code).toBe(0);
+		const real = JSON.parse(plan.stdout) as EditPlan;
+
+		// hand-tamper: strip safetyVerdict, re-anchor the hash exactly as apply.ts will re-hash
+		const tampered: Record<string, unknown> = { ...real };
+		delete tampered.safetyVerdict;
+		delete tampered.planHash;
+		const tamperedHash = computePlanHash(tampered as Omit<EditPlan, 'planHash'>);
+		tampered.planHash = tamperedHash;
+		writeFileSync(join(dir, 'plan-tampered.json'), JSON.stringify(tampered));
+
+		const csBefore = readFileSync(join(dir, 'styles.css'), 'utf8');
+		const stBefore = readFileSync(join(dir, 'sync-state.json'), 'utf8');
+		const mfBefore = readFileSync(join(dir, 'design-system.map.json'), 'utf8');
+		const apply = run('apply.ts', ['--plan', 'plan-tampered.json', '--confirm', tamperedHash]);
+		expect(apply.code).toBe(1);
+		expect(readFileSync(join(dir, 'styles.css'), 'utf8')).toBe(csBefore);
+		expect(readFileSync(join(dir, 'sync-state.json'), 'utf8')).toBe(stBefore);
+		expect(readFileSync(join(dir, 'design-system.map.json'), 'utf8')).toBe(mfBefore);
 	});
 });
-
-function existsSyncSafe(p: string): boolean {
-	try {
-		return readFileSync(p) !== undefined;
-	} catch {
-		return false;
-	}
-}

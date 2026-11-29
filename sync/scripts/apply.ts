@@ -232,8 +232,9 @@ function runConfirmedApply(values: Record<string, string | undefined>, cwd: stri
 	if (gate.refused) {
 		refusedOutput(plan.runId, 'refused', [{ opId: 'run', reason: `confirmation-gate: ${gate.detail}` }]);
 	}
-	// A safety-refused plan is unusable — nothing may be applied, even if the hash matches.
-	if (plan.safetyVerdict === 'refused') {
+	// A safety-refused (or undeclared) plan is unusable — nothing may be applied,
+	// even if the hash matches.
+	if (plan.safetyVerdict !== 'pass') {
 		refusedOutput(plan.runId, 'refused', [{ opId: 'run', reason: 'safety-refused plan — the deterministic layer refused one or more ops; nothing may be applied' }]);
 	}
 
