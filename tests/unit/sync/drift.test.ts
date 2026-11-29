@@ -82,6 +82,42 @@ describe('computeDrift', () => {
 		expect(iconFinding?.reasons).toContain('unknown-variant-axis');
 	});
 
+	it('unknown-variant-axis when the Figma nested list for an axis is missing entirely (E-5)', () => {
+		const m = manifest();
+		const meta = metadata();
+		const icon = meta.components.find((c) => c.nodeId === '25:1995');
+		if (icon?.nested) delete icon.nested.icons; // Figma metadata omits the icons list
+		const r = computeDrift(m, freshState(m), meta, { codePathResolver: alwaysResolves });
+		const iconFinding = r.components.find((c) => c.id === 'icon-frame');
+		expect(iconFinding?.reasons).toContain('unknown-variant-axis');
+	});
+
+	it('fresh + no reasons + declared in-sync → in-sync; fresh + no reasons + declared unknown stays unknown (never invented)', () => {
+		const m = manifest();
+		const inSync = { ...m, components: m.components.map((c) => ({ ...c, syncStatus: 'in-sync' as const })) };
+		const r = computeDrift(inSync, freshState(inSync), metadata(), { codePathResolver: alwaysResolves });
+		// clean scope components (no reasons, full coverage) are in-sync; coverage/duplicate components stay out-of-date
+		for (const id of ['story', 'chips', 'top-instance', 'task-column']) {
+			expect(r.components.find((c) => c.id === id)?.status).toBe('in-sync');
+		}
+		expect(r.components.find((c) => c.id === 'icon-frame')?.status).not.toBe('in-sync');
+
+		const unknown = { ...m, components: m.components.map((c) => ({ ...c, syncStatus: 'unknown' as const })) };
+		const r2 = computeDrift(unknown, freshState(unknown), metadata(), { codePathResolver: alwaysResolves });
+		for (const id of ['story', 'chips', 'top-instance', 'task-column']) {
+			expect(r2.components.find((c) => c.id === id)?.status).toBe('unknown');
+		}
+		expect(r2.components.find((c) => c.id === 'icon-frame')?.status).not.toBe('in-sync');
+	});
+
+	it('fresh + duplicate noted in manifest still reports duplicate-node-id (reported, never merged)', () => {
+		const m = manifest();
+		const r = computeDrift(m, freshState(m), metadata(), { codePathResolver: alwaysResolves });
+		const icon = r.components.find((c) => c.id === 'icon-frame');
+		expect(icon?.reasons).toContain('duplicate-node-id');
+		expect(icon?.status).not.toBe('in-sync');
+	});
+
 	it('duplicate-node-id surfaced for Chevron Backward 25:2036/25:2040, never merged (E-7)', () => {
 		const m = manifest();
 		const r = computeDrift(m, freshState(m), metadata(), { codePathResolver: alwaysResolves });

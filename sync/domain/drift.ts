@@ -83,6 +83,9 @@ export interface DriftReport {
 	readonly components: readonly DriftComponent[];
 	readonly unmapped: readonly string[];
 	readonly warnings: readonly string[];
+	/** session-side Figma read values — reported as-is, never fixed (optional). */
+	readonly variablesUsed?: number;
+	readonly variablesDead?: number;
 }
 
 export interface DriftContext {
@@ -169,8 +172,8 @@ export function computeDrift(
 				const key = KIND_TO_NESTED[axis.kind];
 				if (!key) continue; // state axis not representable in metadata shape; never invent
 				const list = figmaComp.nested[key];
-				if (list === undefined) continue;
-				if (list.length === 0) reasons.add('unknown-variant-axis');
+				// absent axis or empty axis → report the gap, never invent (E-5)
+				if (list === undefined || list.length === 0) reasons.add('unknown-variant-axis');
 			}
 		}
 
@@ -195,8 +198,12 @@ export function computeDrift(
 			status = 'unmapped';
 		} else if (reasons.size > 0 || c.syncStatus === 'out-of-date') {
 			status = 'out-of-date';
+		} else if (c.syncStatus === 'in-sync' && fresh) {
+			// declared in-sync and the hash matches — the only path to in-sync
+			status = 'in-sync';
 		} else {
-			status = fresh ? 'in-sync' : 'unknown';
+			// never invent in-sync: unknown stays unknown, everything else is unverified
+			status = 'unknown';
 		}
 
 		const emittedReasons = [...reasons];
@@ -228,5 +235,7 @@ export function computeDrift(
 		components,
 		unmapped: [...new Set(unmapped)],
 		warnings,
+		...(figmaMetadata.variablesUsed !== undefined ? { variablesUsed: figmaMetadata.variablesUsed } : {}),
+		...(figmaMetadata.variablesDead !== undefined ? { variablesDead: figmaMetadata.variablesDead } : {}),
 	};
 }

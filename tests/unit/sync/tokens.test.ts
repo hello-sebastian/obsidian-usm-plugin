@@ -6,8 +6,8 @@ import { checkStylesCss, L2_TOKENS } from '../../../sync/domain/tokens.ts';
 const FIXTURES = join(process.cwd(), 'tests/helpers/sync');
 
 describe('L2 contract', () => {
-	it('has exactly the 55 obsidian tokens (figma-agent-manual.md §7.1), CSS-var names', () => {
-		expect(L2_TOKENS).toHaveLength(55);
+	it('has exactly the 52 obsidian CSS vars (figma-agent-manual.md §7.1) — accent-tint is Figma-only, not CSS', () => {
+		expect(L2_TOKENS).toHaveLength(52);
 		expect(L2_TOKENS).toContain('--text-normal');
 		expect(L2_TOKENS).toContain('--background-primary');
 		expect(L2_TOKENS).toContain('--background-modifier-box-shadow');
@@ -15,7 +15,16 @@ describe('L2 contract', () => {
 		expect(L2_TOKENS).toContain('--radius-m');
 		expect(L2_TOKENS).toContain('--size-4-2');
 		expect(L2_TOKENS).toContain('--font-semibold');
-		expect(L2_TOKENS).toContain('--accent-tint-75');
+		expect(L2_TOKENS).not.toContain('--accent-tint-75');
+		expect(L2_TOKENS).not.toContain('--accent-tint-100');
+		expect(L2_TOKENS).not.toContain('--accent-tint-300');
+	});
+
+	it('rejects Figma-only accent-tint tokens with unknown-token-var (manual §4.4: use color-mix over --interactive-accent)', () => {
+		for (const t of ['--accent-tint-75', '--accent-tint-100', '--accent-tint-300']) {
+			const v = checkStylesCss(`.x { color: var(${t}); }`, { file: 's.css' });
+			expect(v.some((x) => x.kind === 'unknown-token-var' && x.detail.includes(t)), t).toBe(true);
+		}
 	});
 });
 

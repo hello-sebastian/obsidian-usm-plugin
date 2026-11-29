@@ -76,6 +76,34 @@ describe('validate.ts CLI', () => {
 		expect(r.code).toBe(2);
 	});
 
+	it('zero matching code-path glob → exit 1 (blocking warning) with structured warnings, not duplicated into errors[]', () => {
+		const m = join(dir, 'm.json');
+		const raw = JSON.parse(readFileSync(join(FIXTURES, 'manifest-valid.json'), 'utf8'));
+		raw.components[0].codePaths = ['src/nope/**/*.ts'];
+		writeFileSync(m, JSON.stringify(raw));
+		const r = run(['--manifest', m, '--styles', join(FIXTURES, 'styles-tokens.css')]);
+		expect(r.code).toBe(1);
+		const out = JSON.parse(r.stdout);
+		expect(out.ok).toBe(false);
+		expect(out.errors.filter((e: { kind: string }) => e.kind !== 'missing-input')).toEqual([]);
+		expect(out.warnings.some((w: { kind: string }) => w.kind === 'missing-code-path')).toBe(true);
+	});
+
+	it('duplicate figmaNodeId (unnoted) → exit 0, warning only — reported, never blocking', () => {
+		const m = join(dir, 'm.json');
+		const raw = JSON.parse(readFileSync(join(FIXTURES, 'manifest-valid.json'), 'utf8'));
+		raw.components[0].figmaNodeId = '9:9';
+		raw.components[1].figmaNodeId = '9:9';
+		raw.components[0].duplicates = [];
+		raw.components[1].duplicates = [];
+		writeFileSync(m, JSON.stringify(raw));
+		const r = run(['--manifest', m, '--styles', join(FIXTURES, 'styles-tokens.css')]);
+		expect(r.code).toBe(0);
+		const out = JSON.parse(r.stdout);
+		expect(out.ok).toBe(true);
+		expect(out.warnings.some((w: { kind: string }) => w.kind === 'duplicate-node-id')).toBe(true);
+	});
+
 	it('--help → exit 0', () => {
 		const r = run(['--help']);
 		expect(r.code).toBe(0);

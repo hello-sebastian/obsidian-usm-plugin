@@ -101,6 +101,12 @@ describe('report.ts CLI', () => {
 		expect(JSON.parse(r.stdout).components).toHaveLength(7);
 	});
 
+	it('reports session-side Figma metadata counts as-is (variablesUsed/variablesDead, never fixed)', () => {
+		const out = JSON.parse(run(baseArgs()).stdout);
+		expect(out.variablesUsed).toBe(18);
+		expect(out.variablesDead).toBe(141);
+	});
+
 	it('--help → exit 0', () => {
 		expect(run(['--help']).code).toBe(0);
 	});

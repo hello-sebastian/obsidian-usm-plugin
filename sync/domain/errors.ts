@@ -6,7 +6,7 @@
  * string, never a leaked stack trace.
  */
 
-/** Canonical error kinds. `string` is allowed for forward-compatible kinds. */
+/** Canonical error kinds — the complete set the sync layer emits. */
 export type SyncErrorKind =
 	| 'invalid-manifest'
 	| 'invalid-state'
@@ -24,7 +24,7 @@ export type SyncErrorKind =
 	| 'internal';
 
 export interface SyncError {
-	readonly code: SyncErrorKind | string;
+	readonly code: SyncErrorKind;
 	readonly detail: string;
 }
 
@@ -33,7 +33,7 @@ export type Result<T> =
 	| { readonly ok: true; readonly value: T }
 	| { readonly ok: false; readonly error: SyncError };
 
-export function syncError(code: SyncError['code'], detail: string): SyncError {
+export function syncError(code: SyncErrorKind, detail: string): SyncError {
 	return { code, detail };
 }
 

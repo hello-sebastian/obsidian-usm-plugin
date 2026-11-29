@@ -313,7 +313,7 @@ export function validateManifest(raw: unknown, opts: ValidateOptions = {}): Mani
 	}
 
 	const manifest: Manifest = { version: obj.version as string, updatedAt: obj.updatedAt as string, components };
-	return { ok: errors.length === 0, manifest: errors.length === 0 ? manifest : manifest, errors, findings };
+	return { ok: errors.length === 0, manifest: errors.length === 0 ? manifest : undefined, errors, findings };
 }
 
 /** sha256 over canonical JSON (sorted keys), `sha256:`-prefixed. Stable across formatting. */

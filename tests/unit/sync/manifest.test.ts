@@ -80,6 +80,13 @@ describe('validateManifest', () => {
 		expect(validateManifest(empty, { repoRoot: REPO_ROOT, existingFiles }).ok).toBe(false);
 	});
 
+	it('invalid schema → ok:false, findings stay consistent, manifest is undefined (never a broken manifest)', () => {
+		const raw = { version: '1', updatedAt: '2026-11-28T21:05:12Z', components: [component({ id: 'x', syncStatus: 'great' })] };
+		const r = validateManifest(raw, { repoRoot: REPO_ROOT, existingFiles });
+		expect(r.ok).toBe(false);
+		expect(r.manifest).toBeUndefined();
+	});
+
 	it('codePaths required non-empty; zero glob matches → missing-code-path finding, never an invented path', () => {
 		const raw = { version: '1', updatedAt: '2026-11-28T21:05:12Z', components: [component({ codePaths: ['src/nope/**/*.ts'] })] };
 		const r = validateManifest(raw, { repoRoot: REPO_ROOT, existingFiles });

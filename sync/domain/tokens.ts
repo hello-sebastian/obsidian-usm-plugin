@@ -4,8 +4,9 @@
  * - Reject any hardcoded color literal (hex / rgb / rgba / hsl / hsla / oklch /
  *   oklab / lab / lch / hwb / color()) that is not a `var(--…)` reference
  *   (SC-004 / E-16), with file + line + detail.
- * - Validate every `var(--…)` reference against the L2 contract (the 55
- *   `obsidian` CSS vars, figma-agent-manual.md §7.1); unknown component-style
+ * - Validate every `var(--…)` reference against the L2 contract (the 52
+ *   `obsidian` CSS vars, figma-agent-manual.md §7.1 — accent-tint tokens
+ *   live only in Figma and are not accepted here); unknown component-style
  *   var → `unknown-token-var`.
  * - Exempt structural geometry (`--usm-*`, `--usm-grid-cols`, `--usm-col`,
  *   `--usm-row`, `--usm-header-h`, …), custom props defined in the same
@@ -22,7 +23,7 @@ export interface TokenViolation {
 	readonly detail: string;
 }
 
-/** The 55 L2 `obsidian` tokens as CSS custom-property names. */
+/** The 52 L2 `obsidian` CSS vars (figma-agent-manual.md §7.1). */
 export const L2_TOKENS: readonly string[] = [
 	// text/ (8)
 	'--text-normal', '--text-muted', '--text-faint', '--text-accent', '--text-error', '--text-success', '--text-warning', '--text-on-accent',
@@ -32,8 +33,6 @@ export const L2_TOKENS: readonly string[] = [
 	'--background-modifier-border', '--background-modifier-border-hover', '--background-modifier-hover', '--background-modifier-active-hover', '--background-modifier-error', '--background-modifier-success', '--background-modifier-warning', '--background-modifier-box-shadow', '--background-modifier-cover', '--background-modifier-form-field',
 	// interactive/ (4)
 	'--interactive-accent', '--interactive-accent-hover', '--interactive-hover', '--interactive-normal',
-	// accent/ (3)
-	'--accent-tint-75', '--accent-tint-100', '--accent-tint-300',
 	// font-ui/ (4) + font/ (7)
 	'--font-ui-small', '--font-ui-smaller', '--font-ui-medium', '--font-ui-large',
 	'--font-small', '--font-smaller', '--font-smallest', '--font-normal', '--font-medium', '--font-semibold', '--font-bold',
