@@ -114,7 +114,7 @@ function runIdFor(now: string): string {
 	return `run-${compact}-${rand}`;
 }
 
-export function devModeUrlFor(fileKey: string, nodeId: string): string {
+function devModeUrlFor(fileKey: string, nodeId: string): string {
 	return `https://www.figma.com/design/${fileKey}?node-id=${nodeId.replace(/:/g, '-')}`;
 }
 
