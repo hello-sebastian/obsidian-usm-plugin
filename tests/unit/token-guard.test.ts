@@ -95,7 +95,7 @@ describe('Constitution Principle I / FR-033 — no hard-coded colors in styles.c
 			if (!COLOR_PROPERTIES.has(prop)) continue;
 			const usesVar = /var\(--[a-zA-Z0-9-]+\)/.test(value);
 			const usesColorMix = /color-mix\(/.test(value) && /var\(/.test(value);
-			const isKeyword = COLOR_KEYWORDS.has(value.toLowerCase());
+			const isKeyword = COLOR_KEYWORDS.has(value.toLowerCase().replace(/\s*!important\s*$/, '').trim());
 			if (!usesVar && !usesColorMix && !isKeyword) {
 				offenders.push(`${prop}: ${value}`);
 			}

@@ -168,6 +168,9 @@ npm run test:perf       # render performance on a defined board size
 The automated suite runs in Node.js (no Obsidian instance required) against
 the versioned fixtures in `tests/fixtures/`.
 
+Repo-side Figma component-sync tooling (the `/usm-figma-sync` skill) is
+documented separately: [docs/figma-sync.md](docs/figma-sync.md).
+
 ## Privacy
 
 The plugin operates 100% locally. It makes no network requests, collects no

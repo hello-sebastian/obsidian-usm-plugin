@@ -1,0 +1,14 @@
+{
+  "version": "1",
+  "runs": [
+    {
+      "version": "1",
+      "runId": "run-20261130T002243-8c15b9",
+      "timestamp": "2026-11-30T00:22:43.156Z",
+      "direction": "read-only",
+      "outcome": "applied",
+      "scope": [],
+      "ops": []
+    }
+  ]
+}
