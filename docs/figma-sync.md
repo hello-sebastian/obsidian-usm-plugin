@@ -38,5 +38,7 @@ stale) → `plan.ts` → user confirms → `apply.ts --plan --confirm` → `appl
 - Never bypass the confirmation gate — nothing applies without the user-reviewed plan hash.
 - Never run `apply.ts` against the real repo without the user's confirm.
 - Never hand-craft a plan file to dodge the confirmation gate.
+- Never commit temp files — metadata, intent and run records travel as `.cache/figma-sync-<ts>.json` (gitignored) and are deleted after every run, whether it succeeded or failed.
+- Never apply without a fresh re-check — if the Figma file was edited between the read and the apply, refuse and ask the user for re-review (E-19); never overwrite blindly.
 
 Details: `specs/004-figma-component-sync/` (spec, plan, contracts, quickstart).
