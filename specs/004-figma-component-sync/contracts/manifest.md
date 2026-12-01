@@ -2,7 +2,7 @@
 
 **Version**: 1 (schema) | **File**: `design-system.map.json` (repo root, version-controlled)
 
-The manifest is the **canonical mapping** between the Figma "Components" section (node 175:232 — 7 top-level entities) and the code paths in the plugin. It is documentation-grade (identities and variants), never a geometry engine.
+The manifest is the **canonical mapping** between the Figma "Components" section (node 175:232 — 8 top-level entities) and the code paths in the plugin. It is documentation-grade (identities and variants), never a geometry engine.
 
 ## Top-level shape
 
@@ -61,16 +61,19 @@ The manifest is the **canonical mapping** between the Figma "Components" section
 - `syncStatus` is only set from a real computed result (drift) or a confirmed apply — never seeded to `in-sync`.
 - `duplicates[]` is never removed by the tool — the user removes entries when they deliberately merge/re-name icons in Figma.
 
-## Required top-level entries today (7)
+## Required top-level entries today (8)
 
 | id | name | figmaNodeId | Nested axes |
 |---|---|---|---|
 | `story` | Story | `7:16` | — |
 | `chips` | Chips | `7:14` | — |
-| `top-instance` | Top instance (Activity/Task/Epic) | `13:1918` | — |
+| `top-instance` | Top instance (Activity/Task/Epic) | `211:694` | — |
+| `add-button` | Top instance header /Add button | `211:672` | — |
 | `task-column` | Task Column | `21:1978` | — |
 | `icon-frame` | Icon frame | `25:1995` | `icon` (20 icons), `size` (Regular/Small), `fill` (True/False), `active` (True/False) |
 | `release-header` | Release header frame | `57:191` | `state` (Open/Close) |
 | `release` | Release frame | `59:901` | `state` (Open/Closed) |
 
 The Button is **not** in the initial manifest — it is added when the user requests a component. The schema accepts it from day one (`figmaNodeId: null` + `syncStatus: "unmapped"`).
+
+> Deviation (user-confirmed 2026-12-01, e6940e9 / audit run-20261201T003506-773721): the Button is now in the manifest with `figmaNodeId: "204:462"` (Buttons section 198:287 — outside the Components section). It is retained so the next figma → code sync updates button styles in code; a sync that includes the Button must read the Buttons section's metadata, not only the Components section. Reverting/removing it remains the user's call — do not remove silently.

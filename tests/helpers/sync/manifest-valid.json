@@ -6,7 +6,10 @@
 			"id": "story",
 			"name": "Story",
 			"figmaNodeId": "7:16",
-			"codePaths": ["src/ui/story-card.ts", "styles.css"],
+			"codePaths": [
+				"src/ui/story-card.ts",
+				"styles.css"
+			],
 			"variants": [],
 			"variantCoverage": "none",
 			"syncStatus": "unknown",
@@ -17,7 +20,10 @@
 			"id": "chips",
 			"name": "Chips",
 			"figmaNodeId": "7:14",
-			"codePaths": ["src/ui/story-card.ts", "styles.css"],
+			"codePaths": [
+				"src/ui/story-card.ts",
+				"styles.css"
+			],
 			"variants": [],
 			"variantCoverage": "none",
 			"syncStatus": "unknown",
@@ -27,8 +33,11 @@
 		{
 			"id": "top-instance",
 			"name": "Top instance (Activity/Task/Epic)",
-			"figmaNodeId": "13:1918",
-			"codePaths": ["src/ui/board-renderer.ts", "styles.css"],
+			"figmaNodeId": "211:694",
+			"codePaths": [
+				"src/ui/board-renderer.ts",
+				"styles.css"
+			],
 			"variants": [],
 			"variantCoverage": "none",
 			"syncStatus": "unknown",
@@ -39,7 +48,10 @@
 			"id": "task-column",
 			"name": "Task Column",
 			"figmaNodeId": "21:1978",
-			"codePaths": ["src/ui/board-renderer.ts", "styles.css"],
+			"codePaths": [
+				"src/ui/board-renderer.ts",
+				"styles.css"
+			],
 			"variants": [],
 			"variantCoverage": "none",
 			"syncStatus": "unknown",
@@ -50,7 +62,10 @@
 			"id": "icon-frame",
 			"name": "Icon frame",
 			"figmaNodeId": "25:1995",
-			"codePaths": ["src/ui/board-renderer.ts", "styles.css"],
+			"codePaths": [
+				"src/ui/board-renderer.ts",
+				"styles.css"
+			],
 			"variants": [
 				{
 					"kind": "icon",
@@ -83,21 +98,30 @@
 				{
 					"kind": "size",
 					"axis": "Size",
-					"values": ["Regular", "Small"],
+					"values": [
+						"Regular",
+						"Small"
+					],
 					"figmaAxisIds": [],
 					"codeRepresentation": "CSS class suffix"
 				},
 				{
 					"kind": "fill",
 					"axis": "Fill",
-					"values": ["True", "False"],
+					"values": [
+						"True",
+						"False"
+					],
 					"figmaAxisIds": [],
 					"codeRepresentation": "CSS class suffix"
 				},
 				{
 					"kind": "active",
 					"axis": "Active",
-					"values": ["True", "False"],
+					"values": [
+						"True",
+						"False"
+					],
 					"figmaAxisIds": [],
 					"codeRepresentation": "CSS class suffix"
 				}
@@ -108,11 +132,11 @@
 			"duplicates": [
 				{
 					"nodeId": "25:2036",
-					"note": "duplicate Chevron Backward — also present as 25:2040; report, never merge"
+					"note": "duplicate Chevron Backward \u2014 also present as 25:2040; report, never merge"
 				},
 				{
 					"nodeId": "25:2040",
-					"note": "duplicate Chevron Backward — also present as 25:2036; report, never merge"
+					"note": "duplicate Chevron Backward \u2014 also present as 25:2036; report, never merge"
 				}
 			],
 			"notes": null
@@ -121,12 +145,18 @@
 			"id": "release-header",
 			"name": "Release header frame",
 			"figmaNodeId": "57:191",
-			"codePaths": ["src/ui/board-renderer.ts", "styles.css"],
+			"codePaths": [
+				"src/ui/board-renderer.ts",
+				"styles.css"
+			],
 			"variants": [
 				{
 					"kind": "state",
 					"axis": "State",
-					"values": ["Open", "Close"],
+					"values": [
+						"Open",
+						"Close"
+					],
 					"figmaAxisIds": [],
 					"codeRepresentation": "CSS class / chevron orientation"
 				}
@@ -140,17 +170,37 @@
 			"id": "release",
 			"name": "Release frame",
 			"figmaNodeId": "59:901",
-			"codePaths": ["src/ui/board-renderer.ts", "styles.css"],
+			"codePaths": [
+				"src/ui/board-renderer.ts",
+				"styles.css"
+			],
 			"variants": [
 				{
 					"kind": "state",
 					"axis": "State",
-					"values": ["Open", "Closed"],
+					"values": [
+						"Open",
+						"Closed"
+					],
 					"figmaAxisIds": [],
 					"codeRepresentation": "CSS class / grid row visibility"
 				}
 			],
 			"variantCoverage": "partial",
+			"syncStatus": "unknown",
+			"lastSyncedAt": null,
+			"notes": null
+		},
+		{
+			"id": "add-button",
+			"name": "Top instance header /Add button",
+			"figmaNodeId": "211:672",
+			"codePaths": [
+				"src/ui/board-renderer.ts",
+				"styles.css"
+			],
+			"variants": [],
+			"variantCoverage": "none",
 			"syncStatus": "unknown",
 			"lastSyncedAt": null,
 			"notes": null

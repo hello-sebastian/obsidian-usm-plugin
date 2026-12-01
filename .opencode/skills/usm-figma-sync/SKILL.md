@@ -41,6 +41,9 @@ The deterministic scripts never fetch Figma metadata. The session does it:
 2. Read the Figma metadata as JSON: file key, section node, each top-level component's
    `nodeId`/`name`/`kind`/`nested`, plus `variablesUsed`/`variablesDead` and known
    `duplicates[]` (e.g. the Chevron Backward pair `25:2036`/`25:2040` — reported, never merged).
+   When the Button (or any component outside the Components section) is in scope, read that
+   section's metadata too — the Button lives in the Buttons section (198:287, node 204:462) —
+   so its `figmaNodeId` resolves in the drift report instead of reporting missing-figma-node.
    Name MCP tools at prompt-level only (e.g. `figma_get_file_data`, `figma_get_component`,
    `figma_search_components`, `figma_analyze_component_set`, `figma_get_variables`).
    **Check the installed version before trusting the surface** — if a documented tool is
@@ -50,6 +53,18 @@ The deterministic scripts never fetch Figma metadata. The session does it:
    `fileKey` + `nodeId` strings, non-empty `components[]` with at least `nodeId` + `name`
    each (E-18 — the scripts refuse empty/missing metadata, but pass complete data rather
    than relying on their refusal).
+
+## Tool-surface verification (T-1, pre-flight)
+
+Before **any** Figma-side mutation (step 6, Figma-side outcomes), confirm the documented
+figma-console tools used in this skill exist in the installed version — the reads listed in
+the Figma-access section (`figma_get_file_data` / `figma_get_component` /
+`figma_search_components` / `figma_analyze_component_set` / `figma_get_variables`) and the
+bounded in-place mutation tools (`figma_rename_node` / `figma_set_description` / native slot
+tools). If any documented tool is missing from the installed version, say so and degrade to
+reporting for direct in-Figma acceptance — never hand-code around it. Record the result
+(which tools were confirmed, and the installed version/surface) in the run record/audit
+details. Skipping this check is a spec violation (research.md R-13 / R-1).
 
 ## The flow
 

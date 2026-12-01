@@ -70,7 +70,7 @@ function runRehearsalLead(): { planRunId: string } {
 	expect(report.code).toBe(0);
 	const reportOut = readStdout(report.stdout);
 	expect(reportOut.fresh).toBe(false);
-	expect(reportOut.components).toHaveLength(7);
+	expect(reportOut.components).toHaveLength(8);
 
 	// 2. plan.ts — user-supplied intent file (judgment is session-side, never invented)
 	writeFileSync(

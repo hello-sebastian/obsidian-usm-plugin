@@ -48,7 +48,7 @@ describe('report.ts CLI', () => {
 
 	it('every in-scope component reported; duplicate icon → duplicate-node-id, never merged', () => {
 		const out = JSON.parse(run(baseArgs()).stdout);
-		expect(out.components).toHaveLength(7);
+		expect(out.components).toHaveLength(8);
 		const icon = out.components.find((c: { id: string }) => c.id === 'icon-frame');
 		expect(icon.reasons).toContain('duplicate-node-id');
 		expect(JSON.stringify(icon.duplicates)).toContain('25:2036');

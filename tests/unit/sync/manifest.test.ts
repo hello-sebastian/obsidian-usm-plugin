@@ -30,10 +30,10 @@ function component(overrides: Record<string, unknown> = {}): Record<string, unkn
 const existingFiles = ['src/ui/story-card.ts', 'src/ui/board-renderer.ts', 'src/domain/types.ts', 'styles.css'];
 
 describe('validateManifest', () => {
-	it('accepts the valid 7-entry fixture', () => {
+	it('accepts the valid 8-entry fixture', () => {
 		const r = validateManifest(validRaw(), { repoRoot: REPO_ROOT });
 		expect(r.ok).toBe(true);
-		expect(r.manifest?.components).toHaveLength(7);
+		expect(r.manifest?.components).toHaveLength(8);
 	});
 
 	it('refuses unknown version with a migration message (E-22)', () => {

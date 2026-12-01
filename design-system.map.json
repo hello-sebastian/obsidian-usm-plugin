@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "updatedAt": "2026-11-29T11:25:00Z",
+  "updatedAt": "2026-12-01T22:26:30.000Z",
   "components": [
     {
       "id": "story",
@@ -33,7 +33,7 @@
     {
       "id": "top-instance",
       "name": "Top instance (Activity/Task/Epic)",
-      "figmaNodeId": "13:1918",
+      "figmaNodeId": "211:694",
       "codePaths": [
         "src/ui/board-renderer.ts",
         "styles.css"
@@ -132,11 +132,11 @@
       "duplicates": [
         {
           "nodeId": "25:2036",
-          "note": "duplicate Chevron Backward — also present as 25:2040; report, never merge"
+          "note": "duplicate Chevron Backward \u2014 also present as 25:2040; report, never merge"
         },
         {
           "nodeId": "25:2040",
-          "note": "duplicate Chevron Backward — also present as 25:2036; report, never merge"
+          "note": "duplicate Chevron Backward \u2014 also present as 25:2036; report, never merge"
         }
       ],
       "notes": null
@@ -192,6 +192,20 @@
       "notes": null
     },
     {
+      "id": "add-button",
+      "name": "Top instance header /Add button",
+      "figmaNodeId": "211:672",
+      "codePaths": [
+        "src/ui/board-renderer.ts",
+        "styles.css"
+      ],
+      "variants": [],
+      "variantCoverage": "none",
+      "syncStatus": "unknown",
+      "lastSyncedAt": null,
+      "notes": null
+    },
+    {
       "id": "button",
       "name": "Button",
       "figmaNodeId": "204:462",
@@ -226,7 +240,7 @@
       "variantCoverage": "partial",
       "syncStatus": "in-sync",
       "lastSyncedAt": "2026-12-01T04:01:18.667Z",
-      "notes": "Button created in the Buttons section (198:287), not the Components section (175:232) — kept out of the Components-section mapping on purpose so the Release Toggle stays visually grouped with it."
+      "notes": "Deviation from the initial-manifest contract (Button is not a Components-section entity). Button is defined in Figma's Buttons section (198:287) \u2014 not the Components section (175:232), added user-confirmed in e6940e9 (audit run-20261201T003506-773721, mechanical manifest-entry-append). Intent (user, 2026-12-01): keep the entry so the next figma \u2192 code sync updates button styles in code \u2014 a sync that includes the button must read metadata for the Buttons section (198:287), not only the Components section."
     }
   ]
 }

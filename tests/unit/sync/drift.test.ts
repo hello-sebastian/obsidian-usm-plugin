@@ -57,7 +57,7 @@ describe('computeDrift', () => {
 		expect(r.timestamp).toBe('2026-11-29T00:00:00Z');
 		expect(r.manifestHash).toBe(hashManifest(m));
 		expect(r.fresh).toBe(true);
-		expect(r.components).toHaveLength(7);
+		expect(r.components).toHaveLength(8);
 		expect(Array.isArray(r.unmapped)).toBe(true);
 		expect(Array.isArray(r.warnings)).toBe(true);
 	});
