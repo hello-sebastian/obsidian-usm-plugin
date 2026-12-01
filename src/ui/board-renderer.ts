@@ -645,6 +645,7 @@ export class BoardRenderer {
 		releaseLabel: string,
 		model: GridModel,
 		releaseIndex: number = -1,
+		collapsed: boolean = false,
 	): void {
 		const header = section.createDiv({ cls: 'usm-release-header' });
 		// "Unassigned" release section (FR-011): mark the header itself so
@@ -658,11 +659,13 @@ export class BoardRenderer {
 		// structurally present but inert — no click handler, no
 		// aria-expanded, aria-hidden + tabindex=-1 so it is skipped by
 		// assistive tech and keyboard navigation. Collapse/expand is a
-		// future feature; the button is its structural home.
+		// future feature; the button is its structural home. The Figma
+		// design carries both states (chevron-down = expanded, chevron-right
+		// = collapsed); `collapsed` selects the chevron, expanded by default.
 		const toggle = header.createEl('button', { cls: 'usm-release-toggle' });
 		toggle.setAttribute('aria-hidden', 'true');
 		toggle.setAttribute('tabindex', '-1');
-		setIcon(toggle, 'chevron-down');
+		setIcon(toggle, collapsed ? 'chevron-right' : 'chevron-down');
 		const title = header.createDiv({ cls: 'usm-release-title' });
 		this.renderHeaderContent(title, 'release', releaseLabel, model);
 		if (releaseIndex >= 0) {

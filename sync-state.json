@@ -1,8 +1,8 @@
 {
   "version": "1",
-  "lastSyncRunId": "run-20261130T002243-8c15b9",
-  "lastSyncAt": "2026-11-30T00:22:43.156Z",
-  "manifestHash": "sha256:e35198786ef767d8d3a7859a14bffe90590226f2771c6278a4190d2900a57799",
+  "lastSyncRunId": "run-20261201T003506-773721",
+  "lastSyncAt": "2026-12-01T04:01:18.667Z",
+  "manifestHash": "sha256:f4a2efe8c7891a4e4697e7b89189709138ff9e822b329e2825b21bf2d9fcacf3",
   "components": {
     "story": {
       "lastSyncedAt": null,
@@ -31,6 +31,10 @@
     "release": {
       "lastSyncedAt": null,
       "status": "unknown"
+    },
+    "button": {
+      "lastSyncedAt": "2026-12-01T04:01:18.667Z",
+      "status": "in-sync"
     }
   }
 }

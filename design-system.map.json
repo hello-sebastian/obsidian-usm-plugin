@@ -190,6 +190,43 @@
       "syncStatus": "unknown",
       "lastSyncedAt": null,
       "notes": null
+    },
+    {
+      "id": "button",
+      "name": "Button",
+      "figmaNodeId": "204:462",
+      "codePaths": [
+        "src/ui/board-renderer.ts",
+        "src/ui/dialogs.ts",
+        "styles.css"
+      ],
+      "variants": [
+        {
+          "kind": "state",
+          "axis": "State",
+          "values": [
+            "Default",
+            "Hover"
+          ],
+          "figmaAxisIds": [],
+          "codeRepresentation": "CSS :hover / accent states"
+        },
+        {
+          "kind": "fill",
+          "axis": "Variant",
+          "values": [
+            "Ghost",
+            "Bordered",
+            "Filled"
+          ],
+          "figmaAxisIds": [],
+          "codeRepresentation": "CSS class (.usm-add-btn, .usm-add-story-btn, .usm-add-release-btn, .usm-confirm-dialog-button)"
+        }
+      ],
+      "variantCoverage": "partial",
+      "syncStatus": "in-sync",
+      "lastSyncedAt": "2026-12-01T04:01:18.667Z",
+      "notes": "Button created in the Buttons section (198:287), not the Components section (175:232) — kept out of the Components-section mapping on purpose so the Release Toggle stays visually grouped with it."
     }
   ]
 }

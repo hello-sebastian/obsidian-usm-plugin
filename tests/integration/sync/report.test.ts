@@ -98,7 +98,10 @@ describe('report.ts CLI', () => {
 	it('real repo manifest + fixture metadata → exit 0', () => {
 		const r = run(['--manifest', join(REPO, 'design-system.map.json'), '--state', join(FIXTURES, 'sync-state-stale.json'), '--figma', join(FIXTURES, 'metadata-sample.json')]);
 		expect(r.code).toBe(0);
-		expect(JSON.parse(r.stdout).components).toHaveLength(7);
+		const out = JSON.parse(r.stdout) as { components: Array<{ id: string }> };
+		const manifest = JSON.parse(readFileSync(join(REPO, 'design-system.map.json'), 'utf8')) as { components: Array<{ id: string }> };
+		const manifestIds = manifest.components.map((c) => c.id);
+		expect(out.components.map((c) => c.id)).toEqual(manifestIds);
 	});
 
 	it('components[] carry figmaNodeId + devModeUrl computed from metadata fileKey (T018)', () => {

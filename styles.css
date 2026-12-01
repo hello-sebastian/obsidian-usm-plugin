@@ -207,26 +207,32 @@ of the layout and out of the accessibility tree. */
 }
 
 /* Hierarchy "+" add button (T018): hidden until the cell is hovered or
-contains focus, then shown on the right side of the header. */
+contains focus, then shown on the right side of the header — a small
+accent box (Figma "Top instance header /Add button" hover state: pale
+violet fill, 1px accent border, 16px accent plus glyph). Stays in the
+flex flow (flex: none) so the label reserves the space. */
 .usm-add-btn {
 	flex: none;
-	border: none;
-	background: transparent !important;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 1px solid color-mix(in oklch, var(--interactive-accent) 45%, var(--background-primary)) !important;
+	border-radius: var(--radius-m);
+	background: color-mix(in oklch, var(--interactive-accent) 15%, var(--background-primary)) !important;
 	box-shadow: none !important;
-	color: var(--text-muted);
+	color: var(--interactive-accent);
 	line-height: 1;
-	padding: 0 var(--size-4-1);
 	cursor: pointer;
 	opacity: 0;
 	pointer-events: none;
 	transition: opacity 0.12s ease;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
 }
 .usm-add-btn svg {
-	width: 1em;
-	height: 1em;
+	width: 16px;
+	height: 16px;
 }
 .usm-header-cell--activity:hover .usm-add-btn,
 .usm-header-cell--activity:focus-within .usm-add-btn,
@@ -239,27 +245,29 @@ contains focus, then shown on the right side of the header. */
 }
 .usm-add-btn:hover,
 .usm-add-btn:focus-visible {
-	color: var(--text-normal);
-	background: var(--background-modifier-hover) !important;
-	border-radius: var(--radius-s);
+	background: color-mix(in oklch, var(--interactive-accent) 30%, var(--background-primary)) !important;
+	border-color: var(--interactive-accent) !important;
+	color: var(--interactive-accent);
 	outline: none;
 }
 
-/* "+ Add story" button (T017): bottom of the Epic column. */
+/* "+ Add story" button (T017): bottom of the Epic column. Ghost variant
+(Figma Button set — State=Default/Hover, Variant=Ghost): transparent,
+unbordered, radius 0 at rest; on hover a fill and a 4px radius. */
 .usm-add-story-btn {
 	flex: none;
 	margin-top: auto;
-	padding: var(--size-4-1) 0;
+	padding: var(--size-4-2);
 	border: none;
+	border-radius: 0;
 	background: transparent !important;
 	box-shadow: none !important;
 	color: var(--text-muted);
 	font-size: var(--font-small);
 	cursor: pointer;
-	text-align: left;
 	display: inline-flex;
 	align-items: center;
-	gap: var(--size-4-1);
+	gap: var(--size-4-2);
 }
 .usm-add-story-btn svg,
 .usm-add-release-btn svg {
@@ -275,12 +283,14 @@ contains focus, then shown on the right side of the header. */
 	outline: none;
 }
 
-/* "+ Add release" button (T019): below the last release section. */
+/* "+ Add release" button (T019): below the last release section. Bordered
+variant (Figma Button set — State=Default/Hover, Variant=Bordered): 1px
+border, radius 8, transparent background, muted label. */
 .usm-add-release-btn {
 	flex: none;
 	align-self: flex-start;
-	padding: var(--size-4-1) var(--size-4-2);
-	border: 1px solid var(--background-modifier-border);
+	padding: var(--size-4-2);
+	border: 1px solid var(--background-modifier-border) !important;
 	border-radius: var(--radius-m);
 	background: transparent !important;
 	box-shadow: none !important;
@@ -289,7 +299,7 @@ contains focus, then shown on the right side of the header. */
 	cursor: pointer;
 	display: inline-flex;
 	align-items: center;
-	gap: var(--size-4-1);
+	gap: var(--size-4-2);
 }
 .usm-add-release-btn:hover,
 .usm-add-release-btn:focus-visible {
@@ -494,22 +504,35 @@ colors come from Obsidian CSS variables (Principle I). */
 	gap: var(--size-4-2);
 }
 
+/* Primary dialog button (Filled variant, Figma Button set): secondary
+fill, 1px border, radius 8, 90px min-width, centered label. */
 .usm-confirm-dialog-button {
 	min-width: 90px;
-	padding: var(--size-4-1) var(--size-4-3);
-	border: 1px solid var(--background-modifier-border);
+	padding: var(--size-4-2);
+	border: 1px solid var(--background-modifier-border) !important;
 	border-radius: var(--radius-m);
-	background-color: var(--background-secondary);
+	background-color: var(--background-secondary) !important;
 	color: var(--text-normal);
 	cursor: pointer;
 }
 
-.usm-confirm-dialog-button:hover {
-	border-color: var(--interactive-accent);
+.usm-confirm-dialog-button:hover,
+.usm-confirm-dialog-button:focus-visible {
+	border-color: var(--interactive-accent) !important;
+	outline: none;
 }
 
+/* Cancel dialog button (Bordered variant): 1px border, transparent
+background, muted label; on hover gains the hover fill and normal label. */
 .usm-confirm-dialog-button--cancel {
-	background-color: transparent;
+	background-color: transparent !important;
+	color: var(--text-muted);
+}
+.usm-confirm-dialog-button--cancel:hover,
+.usm-confirm-dialog-button--cancel:focus-visible {
+	color: var(--text-normal);
+	background-color: var(--background-modifier-hover) !important;
+	outline: none;
 }
 
 /* Drag ghost (T008). A cloned element following the cursor at 30% opacity,

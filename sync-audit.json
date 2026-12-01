@@ -9,6 +9,32 @@
       "outcome": "applied",
       "scope": [],
       "ops": []
+    },
+    {
+      "version": "1",
+      "runId": "run-20261201T003506-773721",
+      "timestamp": "2026-12-01T04:01:18.667Z",
+      "direction": "figma-to-code",
+      "outcome": "applied",
+      "scope": [
+        "button"
+      ],
+      "ops": [
+        {
+          "opId": "button-entry-append",
+          "type": "mechanical",
+          "component": "button",
+          "description": "Append Button manifest entry (Figma 204:462 — State x Variant axes)",
+          "decision": "confirmed",
+          "refusedBySafety": false,
+          "details": {
+            "kind": "manifest-entry-append",
+            "figmaNodeId": "204:462",
+            "devModeUrl": "https://www.figma.com/design/J3R2VCQfxw6crtOqMm76yY?node-id=204-462"
+          },
+          "hash": "sha256:584ef0df2bc0f9277e7648c83da54af2641c873f54db6d6daa2a487895b2c833"
+        }
+      ]
     }
   ]
 }

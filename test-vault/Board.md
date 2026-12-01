@@ -3,8 +3,8 @@ usm-board: true
 usm-view: map
 ---
 
-- [[1.0 MVP]]
 - [[2.0]]
+- [[1.0 MVP]]
 - [[Onboarding]]
 - [[First run]]
 - [[Onboarding flow]]
