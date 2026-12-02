@@ -265,6 +265,8 @@ describe('apply.ts confirmed apply', () => {
 			expect(r.code).toBe(1);
 			const out = readOutput(r.stdout);
 			expect(out.status).toBe('failed');
+			// rollback failures are surfaced, never silently swallowed
+			expect(out.refused?.[0]?.reason).toContain('rollback failed');
 			expect(readFileSync(cssPath, 'utf8')).toBe(before);
 			expect(readFileSync(statePath, 'utf8')).toBe(stateBefore);
 			const m = JSON.parse(readFileSync(manifestPath, 'utf8')) as { components: unknown[] };

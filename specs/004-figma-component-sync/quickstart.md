@@ -25,7 +25,7 @@ No plugin build is needed — this feature is repo-side tooling and never touche
 
 ## Scenario 1 — Deterministic layer: manifest validation
 
-**Proves**: the manifest schema, the 7 top-level entries, the duplicate-icon handling, and the fresh/stale detection.
+**Proves**: the manifest schema, the 8 top-level entries, the duplicate-icon handling, and the fresh/stale detection.
 
 ```bash
 node sync/scripts/validate.ts --manifest design-system.map.json --styles styles.css
@@ -35,7 +35,7 @@ node sync/scripts/validate.ts --manifest design-system.map.json --styles styles.
 - Exit 0 with `{ "ok": true, ... }` if the manifest is valid and `styles.css` is token-clean.
 - Exit 1 with a structured `errors[]` (machine-readable, per `contracts/report-and-scripts.md`) if any component has zero matching code-path globs, an unknown `version`, or `styles.css` contains a hardcoded color (SC-004 gate). A stale manifest (hash mismatch with sync-state) is a freshness finding, not a validation error — it is reported by `report.ts` as `fresh: false` (see Scenario 2).
 - The known duplicate (Chevron Backward, 25:2036/25:2040) is reported as a finding, never silently merged.
-- A manifest with a `figmaNodeId: null` entry (e.g. Button) reports as `unmapped`, never as an error.
+- A manifest with a `figmaNodeId: null` entry (e.g. a future component) reports as `unmapped`, never as an error.
 
 **If exit 1:** read the structured `errors[]`/`warnings[]` — do not patch by hand; the fix belongs in either the manifest (proposed through the user-confirmed flow) or the token contract.
 
@@ -78,7 +78,7 @@ Test-only fixture: run against a **temp directory** (the integration tests do ex
 Invoke `/usm-figma-sync` (e.g. "check component drift").
 
 **Expected**:
-- The skill reads the manifest, calls the MCP to read Figma metadata (Story, Chips, Top instance, Task Column, Icon frame, Release header, Release), runs `report.ts`, and presents the drift report in the chat session.
+- The skill reads the manifest, calls the MCP to read Figma metadata (Story, Chips, Top instance, Top instance header /Add button, Task Column, Icon frame, Release header, Release), runs `report.ts`, and presents the drift report in the chat session.
 - No Figma-side mutation happens without a user-confirmed plan.
 - On a confirmed code→Figma sync (e.g. the Button future case), the library update flow is followed (publish + review/accept) when the file is published as a library; otherwise the change is reported for direct in-Figma acceptance — never silently applied.
 

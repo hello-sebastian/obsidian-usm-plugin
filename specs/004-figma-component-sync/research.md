@@ -62,7 +62,7 @@ Verified facts, in one place for the tasks breakdown and the skill:
 **Key schema decisions**:
 - `version` (semver) + `updatedAt` — self-describing, so a stale/corrupt manifest is detectable.
 - Per-component: `name`, `figmaNodeId` (required), `codePaths[]` (globs into `src/ui/` etc.), `variants` (nested axes: `icon`, `size`, `fill`, `active` for the Icon frame; `state` for Release header/Release — each variant is an object with the Figma-side axes and the code-side representation), `variantsCoverage` (which variants are known at all), `syncStatus` (`in-sync` | `out-of-date` | `unmapped` | `unknown`).
-- **Empty/missing entry**: a future component (e.g. Button) appears as an entry with `figmaNodeId: null` and an `unmapped` status — the schema does not change to add it (SC-003).
+- **Empty/missing entry**: a future component appears as an entry with `figmaNodeId: null` and an `unmapped` status — the schema does not change to add it (SC-003). *(Documented exception: the Button is already in the manifest with a real `figmaNodeId` (`204:462`, Buttons section `198:287` — user-confirmed deviation, audit run-20261201T003506-773721); the unmapped/missing shape remains valid for any future component.)*
 - The manifest is a *documentation-grade* contract, not a geometry engine: it links identity and variants, not pixels.
 
 **Alternatives considered**:
@@ -122,7 +122,7 @@ Verified facts, in one place for the tasks breakdown and the skill:
 
 ## R-8. Drift computation and report format
 
-**Decision**: Pure function `computeDrift(manifest, syncState, figmaMetadata) → DriftReport`. Per top-level component it reports: `in-sync | out-of-date | unmapped | unknown`, with the reason (`missing-figma-node`, `missing-code-path`, `manifest-hash-mismatch`, `variant-coverage-gap`, `duplicate-node-id`, `unmapped-entry`). Unmapped-either-side (spec US1/Edge Case) is always reported, never silently ignored. The report is surfaced in the chat session by the skill (stdout JSON + a human rendering), and the machine-readable form is what the user can keep in the audit trail.
+**Decision**: Pure function `computeDrift(manifest, syncState, figmaMetadata) → DriftReport`. Per top-level component it reports: `in-sync | out-of-date | unmapped | unknown`, with the reason (`missing-figma-node`, `missing-code-path`, `manifest-hash-mismatch`, `variant-coverage-gap`, `duplicate-node-id`, `unmapped-entry`, `unknown-variant-axis`). Unmapped-either-side (spec US1/Edge Case) is always reported, never silently ignored. The report is surfaced in the chat session by the skill (stdout JSON + a human rendering), and the machine-readable form is what the user can keep in the audit trail.
 
 **Known bug to encode in tests**: duplicate icons (25:2036 / 25:2040) must surface as `duplicate-node-id` — not merged, not renamed, never auto-fixed.
 
@@ -151,7 +151,7 @@ Verified facts, in one place for the tasks breakdown and the skill:
 **Decision** (spec FR-014, Constitution): Red-Green-Refactor for every `sync/domain/` module. Conventions:
 - Unit tests (`tests/unit/sync/*.test.ts`): pure functions — manifest schema/validate/normalize/diff, drift computation, plan builder, safety enforcement (the no-delete/no-redraw/no-token-system-replacement/instance-lock rules — every rule gets a test that *refuses*), token-contract check, audit merge, errors.
 - Integration tests (`tests/integration/sync/`): spawn `sync/scripts/*.ts` against temp fixtures — manifest load/validate, report output (stdout + exit code), plan-hash confirmation gate (missing `--confirm` → refusal; tampered plan → refusal), audit append-only behavior, mechanical-edit application (in temp dir, never the real repo).
-- Fixtures (`tests/helpers/sync/`): real-shaped JSON fixtures — e.g. a valid manifest with all 7 components, a manifest with an unmapped Button entry, a sync-state file, a Figma metadata export sample (including the duplicate-icon case), styles.css samples (hex literal → reject; `var(--text-normal)` → pass; geometry var like `--usm-grid-cols` → pass).
+- Fixtures (`tests/helpers/sync/`): real-shaped JSON fixtures — e.g. a valid manifest with all 8 components, a manifest with an unmapped future-component entry, a sync-state file, a Figma metadata export sample (including the duplicate-icon case), styles.css samples (hex literal → reject; `var(--text-normal)` → pass; geometry var like `--usm-grid-cols` → pass).
 - No test ever touches the real Figma file, the private vault, or the plugin runtime.
 
 ---
@@ -168,11 +168,11 @@ From the spec (US1/US2/US3/US4, Edge Cases, Out of Scope) and an adversarial pas
 | E-4 | Conflict (both sides changed) | User decides per case or collectively — the deterministic layer proposes, never decides |
 | E-5 | Missing variant in Figma | Report the gap; never invent a variant |
 | E-6 | Hidden Figma layers | Reported as an inspection limitation, not a clean review |
-| E-7 | Duplicated/stale Figma content (Chevron Backward 25:2036/25:2040, 141 dead variables) | Reported, never merged/renamed/fixed |
+| E-7 | Duplicated/stale Figma content (Chevron Backward 25:2036/25:2040; stale variable counts in the manual audit) | Reported, never merged/renamed/fixed |
 | E-8 | Stale sync-state (manifest hash mismatch) | Fresh baseline + report, never silent overwrite of state |
 | E-9 | Figma-side change being published as a library update | Publish + review/accept is user-requested and in-session; silent instance overwrite rejected by safety rules |
 | E-10 | File not published as a library / no publishing rights | Structured fallback: report the change for direct in-Figma acceptance — never silent application |
-| E-11 | future component not yet in the manifest (Button) | Manifest entry with `figmaNodeId: null` + unmapped status; no schema change (SC-003) |
+| E-11 | future component not yet in the manifest (a future component — the Button is the documented exception: it is in the manifest today with `figmaNodeId` `204:462`) | Manifest entry with `figmaNodeId: null` + unmapped status; no schema change (SC-003) |
 | E-12 | apply invoked without confirmation | Refused mechanically (`--confirm` required) — not a convention |
 | E-13 | Confirmation presented but the plan changed since user saw it | Refused (hash mismatch) — forces a re-review |
 | E-14 | Empty audit (first run) | Audit file created fresh, empty-but-valid; never fabricated |

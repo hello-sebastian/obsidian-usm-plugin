@@ -2,7 +2,7 @@
 
 **Date**: 2026-11-28 | **Spec**: [spec.md](./spec.md) | **Plan**: [plan.md](./plan.md)
 
-Entities here carry open/unknown fields for future components (e.g. Button) — a future entry with `figmaNodeId: null` is the expected state, never a schema change (SC-003).
+Entities here carry open/unknown fields for future components — a future entry with `figmaNodeId: null` is the expected state, never a schema change (SC-003). *(Documented exception: the Button is in the manifest today with a real `figmaNodeId` (`204:462`, Buttons section `198:287` — user-confirmed deviation, audit run-20261201T003506-773721 — see contracts/manifest.md).)*
 
 ---
 
@@ -14,10 +14,10 @@ Entities here carry open/unknown fields for future components (e.g. Button) — 
 |---|---|---|---|
 | `version` | `"1"` | yes | Manifest schema version; unknown → refuse (never silently reinterpret) |
 | `updatedAt` | ISO-8601 string | yes | Last modification timestamp of the manifest |
-| `components[]` | array of `ComponentEntry` | yes | One entry per top-level Figma component (7 expected today) |
+| `components[]` | array of `ComponentEntry` | yes | One entry per top-level Figma component (8 expected today) |
 | `components[].id` | string | yes | **Stable key** — identity survives Figma renames; never equals a Figma node ID |
 | `components[].name` | string | yes | Human-readable Figma name (e.g. `Story`, `Icon frame`) |
-| `components[].figmaNodeId` | string \| null | nullable | Figma node ID (e.g. `7:16`); `null` = unmapped future entry (Button) |
+| `components[].figmaNodeId` | string \| null | nullable | Figma node ID (e.g. `7:16`); `null` = unmapped future entry (documented; any future component — the Button is the documented exception with a real `figmaNodeId`) |
 | `components[].codePaths[]` | string[] | yes | Globs into `src/ui/`/`styles.css`/`src/domain/` (e.g. `src/ui/story-card.ts`, `styles.css`) |
 | `components[].variants` | array of `VariantAxis` | yes | Nested variant axes tracked *within* the mapping (never separate mappings) |
 | `components[].variantCoverage` | `"full" \| "partial" \| "none"` | yes | Which variants are known at all (see below) |
@@ -42,7 +42,7 @@ Entities here carry open/unknown fields for future components (e.g. Button) — 
 - `components[].syncStatus` must be a valid enum value; `lastSyncedAt` must be ISO-8601 when non-null.
 - `variants[]` entries must carry a valid `kind`/`axis`/`values[]` triple; `values[]` must be non-empty.
 - Duplicate `figmaNodeId`s across components (unless explicitly noted in `duplicates[]`) → `duplicate-node-id` drift finding, never silent acceptance.
-- A future entry with `figmaNodeId: null` and `syncStatus: "unmapped"` is valid (the Button's expected shape) — SC-003.
+- A future entry with `figmaNodeId: null` and `syncStatus: "unmapped"` is valid (a future component's expected shape) — SC-003.
 
 **Relationships**: manifest → Figma (by `figmaNodeId`), manifest → code (by `codePaths[]`), manifest → sync-state (by `id`), manifest → audit (by `runId`).
 
@@ -142,8 +142,8 @@ Entities here carry open/unknown fields for future components (e.g. Button) — 
 | `fileKey` | Figma file key (`J3R2VCQfxw6crtOqMm76yY`) |
 | `nodeId` | Figma section node id (`175:232`) |
 | `components[]` | Top-level components with `nodeId`, `name`, `kind`, optional `nested` (symbols/icons/sizeAxes/fillAxes/activeAxes) |
-| `variablesUsed` | Number of local variables in use (18/159 — reported, never fixed) |
-| `variablesDead` | Number of local variables unused (141 — reported, never fixed) |
+| `variablesUsed` | Number of local variables in use — reported per run, never fixed (plan-time counts were stale) |
+| `variablesDead` | Number of local variables unused — reported per run, never fixed (plan-time counts were stale) |
 | `duplicates[]` | `{ nodeId, pairedWith }` — known duplicates reported by the metadata reader (e.g. `25:2036`/`25:2040`) |
 
 Shape is the same as documented in `contracts/report-and-scripts.md` — one canonical shape, used by `report.ts` and `plan.ts`.
@@ -160,7 +160,7 @@ Shape is the same as documented in `contracts/report-and-scripts.md` — one can
 |---|---|---|
 | `runId` | string | From Entity 3 |
 | `planHash` | string | Hash over the exact op list + components + intent — the confirmation anchor |
-| `ops[]` | array of `EditOp` | Mechanical (`code-edit`), judgment (`figma-mutation`), or recorded-for-later |
+| `ops[]` | array of `EditOp` | Mechanical (`code-edit`), judgment (session-side), figma-mutation (in-place, session-executed), manifest-update, audit-only |
 | `safetyVerdict` | `"pass" \| "refused"` | The safety layer's verdict on every op |
 | `risk` | `"low" \| "medium" \| "high"` | Judgment-level risk surfaced to the user, not hidden |
 

@@ -8,9 +8,9 @@
 
 ## Summary
 
-Build a repo-side, developer-only **sync infrastructure** that links the 7 top-level components in the Figma "Components" section (USM-Obsidian-Board, node 175:232 — Story, Chips, Top instance, Task Column, Icon frame, Release header frame, Release frame) to their code paths in the Obsidian plugin, and supports on-request, user-confirmed, bidirectional sync.
+Build a repo-side, developer-only **sync infrastructure** that links the 8 top-level components in the Figma "Components" section (USM-Obsidian-Board, node 175:232 — Story, Chips, Top instance, Top instance header /Add button, Task Column, Icon frame, Release header frame, Release frame) to their code paths in the Obsidian plugin, and supports on-request, user-confirmed, bidirectional sync.
 
-The infrastructure is deliberately **not** a component creator: no components are created or migrated by this feature. The Button is the canonical future test case. Everything (manifest, safety rules, confirmation gate, audit, drift report) is enforced by the deterministic layer in code — never by the local model's prompt. The single developer trigger is an OpenCode skill (`/usm-figma-sync`) invoked in the chat session; deterministic scripts are building blocks invoked by the skill, never user-facing channels.
+The infrastructure is deliberately **not** a component creator: no components are created or migrated by this feature. The Button is the canonical future test case — it is in the manifest today as a documented, user-confirmed deviation (`figmaNodeId` `204:462`, Buttons section `198:287`; see contracts/manifest.md), but this feature still creates no components. Everything (manifest, safety rules, confirmation gate, audit, drift report) is enforced by the deterministic layer in code — never by the local model's prompt. The single developer trigger is an OpenCode skill (`/usm-figma-sync`) invoked in the chat session; deterministic scripts are building blocks invoked by the skill, never user-facing channels.
 
 Technical approach: a repo-side TypeScript engine (`sync/` at the repository root, parallel to the existing `e2e/` and `package_scripts/` tooling) — pure functions (`sync/domain/`) with zero side effects, thin CLI entry points (`sync/scripts/`), JSON contract files at repo root (`design-system.map.json`, `sync-state.json`, `sync-audit.json`), and a new OpenCode skill (`.opencode/skills/usm-figma-sync/SKILL.md`) that orchestrates the flow. Figma access goes through the `southleft/figma-console-mcp` MCP bridge, invoked by the session — deterministic scripts never call Figma directly. The verified tool surface (metadata reads, in-place mutations, toolsets, confirmation/elicitation, library-publish gap) is catalogued in [research.md](./research.md) R-1; the deterministic layer must never hardcode tool names.
 
@@ -31,7 +31,7 @@ Technical approach: a repo-side TypeScript engine (`sync/` at the repository roo
 
 **Project Type**: Developer tooling / CLI-ish scripts + orchestration skill (not an Obsidian plugin feature).
 
-**Performance Goals**: Interactive, user-perceived — each deterministic script run completes in well under a second (manifest load/validate is a single file read; drift/report compute is over 7 entities + ~60 variants). No perf target beyond this.
+**Performance Goals**: Interactive, user-perceived — each deterministic script run completes in well under a second (manifest load/validate is a single file read; drift/report compute is over 8 entities + ~60 variants). No perf target beyond this.
 
 **Constraints**:
 - Repo-side only — never inside Obsidian, never on the plugin build; the plugin (`src/`) must never import from `sync/` or reference Figma (no network calls from the plugin).
@@ -42,7 +42,7 @@ Technical approach: a repo-side TypeScript engine (`sync/` at the repository roo
 - TDD mandatory for all sync domain logic (Constitution v1.8.0).
 - English docs and code comments (Constitution v1.8.0).
 
-**Scale/Scope**: 7 top-level entities (Story, Chips, Top instance, Task Column, Icon frame, Release header frame, Release frame) plus nested variant axes (Icon: 20 icons × Size × Fill × Active; Release header: Open/Close; Release: Open/Closed) — well under a hundred tracked variants. Not scaling to millions.
+**Scale/Scope**: 8 top-level entities (Story, Chips, Top instance, Top instance header /Add button, Task Column, Icon frame, Release header frame, Release frame) plus nested variant axes (Icon: 20 icons × Size × Fill × Active; Release header: Open/Close; Release: Open/Closed) — well under a hundred tracked variants. Not scaling to millions.
 
 ## Constitution Check
 
@@ -54,9 +54,9 @@ Technical approach: a repo-side TypeScript engine (`sync/` at the repository roo
 | II. Security, privacy, fault tolerance | **PASS** | Sync is repo-side; vault content never enters the sync layer (no plugin involvement); `FIGMA_ACCESS_TOKEN` in env only; scripts never make network calls; defensive reads (missing/corrupt manifest → report + fresh baseline, never crash the plugin). |
 | III. Lifecycle, code quality, TDD | **PASS (with requirement)** | Strict TS + pure functions + domain isolation (`sync/domain/` zero side effects, no Obsidian imports, no fs/network). TDD enforced: every domain module lands with a failing-first unit test. Modules kept focused; no giant files. |
 | IV. UX/accessibility | **PASS (n/a)** | No UI is added; the user gate is conversational in the chat session (the skill's output contract) — no Obsidian surface change. |
-| V. Performance & observability | **PASS** | Deterministic scripts are O(n) over ≤ 7 top-level entities + ≤ 60 variants; output is JSON/human report; no caching needed. No events to rate-limit (no plugin runtime). |
+| V. Performance & observability | **PASS** | Deterministic scripts are O(n) over ≤ 8 top-level entities + ≤ 60 variants; output is JSON/human report; no caching needed. No events to rate-limit (no plugin runtime). |
 | VI. Data portability & config contract | **PASS** | Manifest/audit/state are self-describing JSON at repo root, version-controlled, portable, human-readable. Public contract (manifest schema) documented in `contracts/manifest.md`; breaking changes versioned. |
-| VII. Pragmatic architecture | **PASS** | Pure functions, no class hierarchies, no Obsidian imports, no DI framework; plain CLI scripts; 3 tooling files (domain/scripts/lib) mirrors the project's layered style. No premature generality (no plugin system, no plugin discovery — 7 components, not N). |
+| VII. Pragmatic architecture | **PASS** | Pure functions, no class hierarchies, no Obsidian imports, no DI framework; plain CLI scripts; 3 tooling files (domain/scripts/lib) mirrors the project's layered style. No premature generality (no plugin system, no plugin discovery — 8 components, not N). |
 | Task Breakdown & Execution Rules | **PASS (spec-aligned)** | Spec already scopes each phase; tasks.md will split by domain module (see Project Structure) so each compilable/testable increment is one task. |
 | Additional: Minimization of dependencies | **PASS** | Zero new runtime or dev dependencies (Node built-ins + vitest already present). |
 | Additional: English documentation | **PASS** | All spec/plan/contracts/tasks artifacts in English. |

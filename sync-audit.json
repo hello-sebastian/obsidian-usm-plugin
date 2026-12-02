@@ -35,6 +35,43 @@
           "hash": "sha256:584ef0df2bc0f9277e7648c83da54af2641c873f54db6d6daa2a487895b2c833"
         }
       ]
+    },
+    {
+      "version": "1",
+      "runId": "run-20261201T225140-b5e308",
+      "timestamp": "2026-12-01T22:51:40.313Z",
+      "direction": "read-only",
+      "outcome": "applied",
+      "scope": [],
+      "ops": []
+    },
+    {
+      "version": "1",
+      "runId": "run-20261201T225515-d3d6c6",
+      "timestamp": "2026-12-01T23:21:23.383801+00:00",
+      "direction": "figma-to-code",
+      "outcome": "applied",
+      "scope": [
+        "button"
+      ],
+      "ops": [
+        {
+          "opId": "op-1",
+          "type": "judgment",
+          "component": "button",
+          "description": "Update button variant styles in styles.css to match Figma Button set (204:462): height 30, padding 7/12, corner radius 5 — Ghost (transparent at rest, 6.7% black hover fill), Bordered (1px border at rest, accent purple border on hover), Filled (light fill at rest, accent border on hover).",
+          "decision": "confirmed",
+          "refusedBySafety": false,
+          "details": {
+            "figmaNodeId": "204:462",
+            "devModeUrl": "https://www.figma.com/design/J3R2VCQfxw6crtOqMm76yY?node-id=204-462",
+            "file": "styles.css",
+            "sessionSideOutcome": "styles.css updated session-side: .usm-add-story-btn (Ghost), .usm-add-release-btn (Bordered), .usm-confirm-dialog-button + --cancel (Filled/Bordered) — height 30, padding 7px 12px, border-radius 5px, 13px label; colors/surfaces via L2 Obsidian vars only (no hardcoded hex). No Figma-side mutation was performed this run (code-side judgment op only; T-1 not applicable).",
+            "tests": "374/374 unit + 124/124 integration pass"
+          },
+          "hash": "sha256:f2c3fdffe5b5d8f81e43b36ccd2a1a69b8a3cc483cfebe5daa1fbc04bc90d04a"
+        }
+      ]
     }
   ]
 }

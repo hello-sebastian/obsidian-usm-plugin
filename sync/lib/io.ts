@@ -5,7 +5,7 @@
  * (`missing-file`, `malformed-json`, ...), never a raw throw. No Figma /
  * network access here. Nothing in `sync/domain/` touches `fs`.
  */
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { err, ok, syncError, type Result } from '../domain/errors.ts';
 
@@ -89,6 +89,42 @@ export function appendAuditRecord(path: string, record: unknown): Result<void> {
 	} catch (e) {
 		const msg = e instanceof Error ? e.message : 'write failed';
 		return err(syncError('missing-file', `cannot append audit ${path}: ${msg}`));
+	}
+}
+
+/**
+ * Read raw text file byte-exact: null = missing (ENOENT), undefined = unreadable.
+ * Used for atomic backup/rollback, where re-serialization (loadJsonFile/saveJsonFile)
+ * would change the file's exact bytes.
+ */
+export function readRawFile(path: string): string | null | undefined {
+	try {
+		return readFileSync(path, 'utf8');
+	} catch (e) {
+		return (e as { code?: string })?.code === 'ENOENT' ? null : undefined;
+	}
+}
+
+/** Write exact bytes; parent directories created; failure → structured error. */
+export function writeRawFile(path: string, content: string): Result<void> {
+	try {
+		mkdirSync(dirname(path), { recursive: true });
+		writeFileSync(path, content, 'utf8');
+		return ok(undefined);
+	} catch (e) {
+		const msg = e instanceof Error ? e.message : 'write failed';
+		return err(syncError('missing-file', `cannot write ${path}: ${msg}`));
+	}
+}
+
+/** Remove a file; missing → ok. */
+export function removeFile(path: string): Result<void> {
+	try {
+		rmSync(path, { force: true });
+		return ok(undefined);
+	} catch (e) {
+		const msg = e instanceof Error ? e.message : 'remove failed';
+		return err(syncError('missing-file', `cannot remove ${path}: ${msg}`));
 	}
 }
 

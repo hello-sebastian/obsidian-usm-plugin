@@ -132,11 +132,11 @@
       "duplicates": [
         {
           "nodeId": "25:2036",
-          "note": "duplicate Chevron Backward \u2014 also present as 25:2040; report, never merge"
+          "note": "duplicate Chevron Backward — also present as 25:2040; report, never merge"
         },
         {
           "nodeId": "25:2040",
-          "note": "duplicate Chevron Backward \u2014 also present as 25:2036; report, never merge"
+          "note": "duplicate Chevron Backward — also present as 25:2036; report, never merge"
         }
       ],
       "notes": null
@@ -238,9 +238,9 @@
         }
       ],
       "variantCoverage": "partial",
-      "syncStatus": "in-sync",
-      "lastSyncedAt": "2026-12-01T04:01:18.667Z",
-      "notes": "Deviation from the initial-manifest contract (Button is not a Components-section entity). Button is defined in Figma's Buttons section (198:287) \u2014 not the Components section (175:232), added user-confirmed in e6940e9 (audit run-20261201T003506-773721, mechanical manifest-entry-append). Intent (user, 2026-12-01): keep the entry so the next figma \u2192 code sync updates button styles in code \u2014 a sync that includes the button must read metadata for the Buttons section (198:287), not only the Components section."
+      "syncStatus": "unknown",
+      "lastSyncedAt": null,
+      "notes": "Deviation from the initial-manifest contract (Button is not a Components-section entity). Button is defined in Figma's Buttons section (198:287) — not the Components section (175:232), added user-confirmed in e6940e9 (audit run-20261201T003506-773721, mechanical manifest-entry-append). Intent (user, 2026-12-01): keep the entry so the next figma → code sync updates button styles in code — a sync that includes the button must read metadata for the Buttons section (198:287), not only the Components section."
     }
   ]
 }

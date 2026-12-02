@@ -41,9 +41,13 @@ The deterministic scripts never fetch Figma metadata. The session does it:
 2. Read the Figma metadata as JSON: file key, section node, each top-level component's
    `nodeId`/`name`/`kind`/`nested`, plus `variablesUsed`/`variablesDead` and known
    `duplicates[]` (e.g. the Chevron Backward pair `25:2036`/`25:2040` — reported, never merged).
-   When the Button (or any component outside the Components section) is in scope, read that
-   section's metadata too — the Button lives in the Buttons section (198:287, node 204:462) —
-   so its `figmaNodeId` resolves in the drift report instead of reporting missing-figma-node.
+   **Always read the Buttons section too** — the Button (figmaNodeId `204:462`, Buttons
+   section `198:287` — the documented user-confirmed deviation, audit run-20261201T003506-773721)
+   is in the manifest, so every drift report covers its scope: pass the Buttons-section
+   metadata as part of the same `components[]` so its `figmaNodeId` resolves in the report
+   instead of reporting `missing-figma-node`. Any other component outside the Components
+   section is handled the same way. Node IDs are not interchangeable across sections — pass
+   the Button's `nodeId` as-is from `198:287`, never from the Components-section search.
    Name MCP tools at prompt-level only (e.g. `figma_get_file_data`, `figma_get_component`,
    `figma_search_components`, `figma_analyze_component_set`, `figma_get_variables`).
    **Check the installed version before trusting the surface** — if a documented tool is
@@ -75,6 +79,8 @@ by file — never as inline JSON — and **always** via `.cache/figma-sync-<ts>.
 1. **Read** — `node sync/scripts/report.ts --manifest design-system.map.json --state sync-state.json --figma <metadata>`
    → drift report (per-component status/reasons, `unmapped[]`, `fresh`). Present it in chat — per component, surface
    the status/reasons **and** the clickable dev-mode reference (`figmaNodeId` / `devModeUrl`, null when unmapped) so the user can open the exact node.
+   A documented deviation entry (Button, Buttons section `198:287`) reporting `missing-figma-node` means the step-2 metadata was mis-composed — report that honestly
+   to the user (do NOT quietly mark it resolved; do NOT skip the entry).
 2. **Baseline (only when stale)** — if the report says `fresh: false` or the manifest hash
    no longer matches sync-state: `node sync/scripts/apply.ts --baseline-only --manifest design-system.map.json --state sync-state.json`
    → resets state to `unknown`/null + manifest `syncStatus: "unknown"` + appends an audit

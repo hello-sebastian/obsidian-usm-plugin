@@ -19,8 +19,7 @@
  * op failure — never a half-apply) / 2 input error / 3 unexpected. `--help`.
  */
 import { randomBytes } from 'node:crypto';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, resolve, sep } from 'node:path';
+import { isAbsolute, sep } from 'node:path';
 import {
 	buildAuditRecord,
 	buildBaselineState,
@@ -38,7 +37,7 @@ import { computePlanHash, type EditPlan, type PlannedOp } from '../domain/plan.t
 import { checkBaselineFresh, checkConfirmationGate, type EditOp } from '../domain/safety.ts';
 import { checkStylesCss } from '../domain/tokens.ts';
 import { emitJson, parseCliArgs } from '../lib/cli.ts';
-import { listFiles, loadJsonFile, resolveRepoRoot, saveJsonFile, appendAuditRecord } from '../lib/io.ts';
+import { listFiles, loadJsonFile, resolveRepoRoot, resolveRepoPath, readRawFile, readTextFile, writeRawFile, removeFile, saveJsonFile, appendAuditRecord } from '../lib/io.ts';
 import type { SyncState } from '../domain/drift.ts';
 
 const AUDIT_PATH = 'sync-audit.json';
@@ -92,7 +91,7 @@ function validateMechanicalOp(op: EditOp, cwd: string): { ok: true; op: Mechanic
 		const declarations = details.declarations;
 		if (typeof file !== 'string' || file === '' || isAbsolute(file) || /^[a-zA-Z]:/.test(file) || file.includes('..') || file.includes('\\')) return refuseOp('invalid file path (must be repo-relative .css)');
 		if (!file.endsWith('.css')) return refuseOp('file must be a .css file');
-		const abs = resolve(cwd, file);
+		const abs = resolveRepoPath(cwd, file);
 		if (abs === cwd || !abs.startsWith(cwd + sep)) return refuseOp('invalid file path (must stay inside the repo)');
 		if (typeof selector !== 'string' || !/^\.[A-Za-z][\w-]*$/.test(selector)) return refuseOp('selector must be a single CSS class starting with "."');
 		if (typeof declarations !== 'string' || declarations.trim() === '' || declarations.includes('{') || declarations.includes('}') || /[\n\r]/.test(declarations)) return refuseOp('declarations must be a single non-empty statement without braces');
@@ -139,16 +138,12 @@ function applyMechanicalOp(
 	cwd: string,
 ): { ok: true; working?: Manifest } | { ok: false; reason: string } {
 	if (opVal.kind === 'css-class-insert') {
-		const abs = resolve(cwd, opVal.file);
+		const abs = resolveRepoPath(cwd, opVal.file);
 		let acc = cssWrites.get(abs);
 		if (!acc) {
-			let text: string;
-			try {
-				text = readFileSync(abs, 'utf8');
-			} catch {
-				return { ok: false, reason: `cannot read ${opVal.file}` };
-			}
-			acc = { raw: text, rules: [] };
+			const text = readTextFile(abs);
+			if (!text.ok) return { ok: false, reason: `cannot read ${opVal.file}` };
+			acc = { raw: text.value, rules: [] };
 			cssWrites.set(abs, acc);
 		}
 		const re = new RegExp(`^${escapeRegex(opVal.selector)}\\s*\\{`);
@@ -193,17 +188,9 @@ function validateSyncState(raw: unknown): raw is Record<string, unknown> & { man
 	return true;
 }
 
-/** string = readable contents · null = missing · undefined = exists but unreadable. */
-function readRaw(path: string): string | null | undefined {
-	try {
-		return readFileSync(path, 'utf8');
-	} catch (e) {
-		return (e as { code?: string })?.code === 'ENOENT' ? null : undefined;
-	}
-}
-
-function emitFailed(runId: string, reason: string): void {
-	emitJson({ version: '1', runId, status: 'failed', operations: [], refused: [{ opId: 'run', reason }], stateFile: 'sync-state.json' });
+function emitFailed(runId: string, reason: string, rollbackFailures: string[] = []): void {
+	const detail = rollbackFailures.length > 0 ? `${reason} — rollback failed: ${rollbackFailures.join('; ')}` : reason;
+	emitJson({ version: '1', runId, status: 'failed', operations: [], refused: [{ opId: 'run', reason: detail }], stateFile: 'sync-state.json' });
 }
 
 // ---------------------------------------------------------------------------
@@ -239,7 +226,7 @@ function runConfirmedApply(values: Record<string, string | undefined>, cwd: stri
 	}
 
 	// Manifest freshness: the plan was built against this exact manifest.
-	const manifestPath = join(cwd, 'design-system.map.json');
+	const manifestPath = resolveRepoPath(cwd, 'design-system.map.json');
 	const manifestInput = loadJsonFile(manifestPath);
 	if (isErr(manifestInput)) return failInput(manifestInput.error.detail);
 	const existingFiles = listFiles(cwd);
@@ -253,7 +240,7 @@ function runConfirmedApply(values: Record<string, string | undefined>, cwd: stri
 	}
 
 	// Prior state (missing → null; malformed or schema-incomplete → input error).
-	const statePath = join(cwd, 'sync-state.json');
+	const statePath = resolveRepoPath(cwd, 'sync-state.json');
 	const stateInput = loadJsonFile(statePath);
 	let priorState: SyncState | null = null;
 	if (stateInput.ok) {
@@ -317,33 +304,46 @@ function runConfirmedApply(values: Record<string, string | undefined>, cwd: stri
 	// Capture prior file contents before writing — the write phase must never
 	// leave the repo half-updated. CSS files, manifest and state are all
 	// restored (never deleted) if any save fails.
-	const manifestRaw = readRaw(manifestPath);
-	const stateRaw = readRaw(statePath);
+	const manifestRaw = readRawFile(manifestPath);
+	const stateRaw = readRawFile(statePath);
 
+	const rollbackFailures: string[] = [];
 	const rollback = (): void => {
 		for (const [file, { raw }] of cssWrites) {
-			try { writeFileSync(file, raw, 'utf8'); } catch { /* best effort */ }
+			const res = writeRawFile(file, raw);
+			if (isErr(res)) rollbackFailures.push(`restore ${file}: ${res.error.detail}`);
 		}
-		try { if (typeof manifestRaw === 'string') writeFileSync(manifestPath, manifestRaw, 'utf8'); } catch { /* best effort */ }
-		try {
-			if (typeof stateRaw === 'string') writeFileSync(statePath, stateRaw, 'utf8');
-			else if (stateRaw === null) rmSync(statePath, { force: true });
-		} catch { /* best effort */ }
+		if (typeof manifestRaw === 'string') {
+			const res = writeRawFile(manifestPath, manifestRaw);
+			if (isErr(res)) rollbackFailures.push(`restore manifest: ${res.error.detail}`);
+		} else if (manifestRaw === undefined) {
+			rollbackFailures.push('restore manifest: pre-existing manifest unreadable — cannot restore');
+		}
+		if (typeof stateRaw === 'string') {
+			const res = writeRawFile(statePath, stateRaw);
+			if (isErr(res)) rollbackFailures.push(`restore state: ${res.error.detail}`);
+		} else if (stateRaw === null) {
+			const res = removeFile(statePath);
+			if (isErr(res)) rollbackFailures.push(`remove state: ${res.error.detail}`);
+		} else if (stateRaw === undefined) {
+			rollbackFailures.push('restore state: pre-existing state unreadable — cannot restore');
+		}
 	};
 
 	try {
 		for (const [file, { raw, rules }] of cssWrites) {
 			const separator = raw.endsWith('\n') || raw.trim() === '' ? '' : '\n';
-			writeFileSync(file, `${raw}${separator}${rules.join('')}`, 'utf8');
+			const res = writeRawFile(file, `${raw}${separator}${rules.join('')}`);
+			if (isErr(res)) { rollback(); emitFailed(plan.runId, res.error.detail, rollbackFailures); return 1; }
 		}
 		const manifestSave = saveJsonFile(manifestPath, newManifest);
-		if (isErr(manifestSave)) { rollback(); emitFailed(plan.runId, manifestSave.error.detail); return 1; }
+		if (isErr(manifestSave)) { rollback(); emitFailed(plan.runId, manifestSave.error.detail, rollbackFailures); return 1; }
 		const stateSave = saveJsonFile(statePath, newState);
-		if (isErr(stateSave)) { rollback(); emitFailed(plan.runId, stateSave.error.detail); return 1; }
+		if (isErr(stateSave)) { rollback(); emitFailed(plan.runId, stateSave.error.detail, rollbackFailures); return 1; }
 	} catch (e) {
 		const msg = e instanceof Error ? e.message : 'write failed';
 		rollback();
-		emitFailed(plan.runId, `write failed: ${msg}`);
+		emitFailed(plan.runId, `write failed: ${msg}`, rollbackFailures);
 		return 1;
 	}
 
@@ -365,8 +365,8 @@ function runConfirmedApply(values: Record<string, string | undefined>, cwd: stri
 function runBaselineOnly(values: Record<string, string | undefined>, cwd: string): number {
 	if (!values.manifest || !values.state) return failInput(usage());
 
-	const manifestPath = resolve(cwd, values.manifest);
-	const statePath = resolve(cwd, values.state);
+	const manifestPath = resolveRepoPath(cwd, values.manifest);
+	const statePath = resolveRepoPath(cwd, values.state);
 
 	const manifestInput = loadJsonFile(manifestPath);
 	if (isErr(manifestInput)) return failInput(manifestInput.error.detail);
@@ -376,9 +376,9 @@ function runBaselineOnly(values: Record<string, string | undefined>, cwd: string
 	const manifest = mv.manifest;
 
 	// Preflight the audit file before any writes (E-21) — never overwrite history.
-	const auditPath = join(cwd, AUDIT_PATH);
-	const auditPreflight = readFileSyncSafe(auditPath);
-	if (auditPreflight.exists && !isWellFormedAuditFile(auditPreflight.raw)) {
+	const auditPath = resolveRepoPath(cwd, AUDIT_PATH);
+	const auditPreflight = readTextFile(auditPath);
+	if (auditPreflight.ok && !isWellFormedAuditFile(auditPreflight.value)) {
 		refusedOutput('run-baseline', 'refused', [{ opId: 'run', reason: `audit file corrupt or malformed — refusing to baseline: ${auditPath}` }], { auditFile: AUDIT_PATH });
 	}
 
@@ -407,14 +407,6 @@ function runBaselineOnly(values: Record<string, string | undefined>, cwd: string
 
 	emitJson({ version: '1', runId, status: 'applied', operations: [], refused: [], stateFile: values.state, auditFile: AUDIT_PATH });
 	return 0;
-}
-
-function readFileSyncSafe(path: string): { exists: boolean; raw: string } {
-	try {
-		return { exists: true, raw: readFileSync(path, 'utf8') };
-	} catch {
-		return { exists: false, raw: '' };
-	}
 }
 
 function isWellFormedAuditFile(raw: string): boolean {
@@ -484,7 +476,7 @@ function runAuditOnly(values: Record<string, string | undefined>, cwd: string): 
 	const record = validateAuditRecord(recordInput.value);
 	if (!record) return failInput(`invalid audit record (runId, timestamp, direction, outcome, scope[], ops[] with opId/type/component/description/decision/refusedBySafety): ${values.record}`);
 
-	const auditPath = join(cwd, AUDIT_PATH);
+	const auditPath = resolveRepoPath(cwd, AUDIT_PATH);
 	const audit = buildAuditRecord({
 		runId: record.runId,
 		timestamp: record.timestamp,
