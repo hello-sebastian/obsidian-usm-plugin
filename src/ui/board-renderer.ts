@@ -597,7 +597,7 @@ export class BoardRenderer {
 						this.renderCard(cards, entry, key);
 					}
 				}
-				// "+ Add story" button aligned to the bottom of the column (T017).
+				// "+ Add story" button rendered full-width directly below the cards (T017).
 				if (this.onAddStory !== undefined) {
 					const addBtn = column.createEl('button', { cls: 'usm-add-story-btn' });
 					addBtn.createSpan({ cls: 'usm-add-icon' });
@@ -758,6 +758,16 @@ export class BoardRenderer {
 		const linkPath = model.headerLinks.get(
 			`${level}:${normalizeKey(label)}`,
 		);
+		// Hierarchy cells (Activity / Task / Epic) wrap their label in the
+		// bordered inner element (Figma "Top instance header"): the cell is
+		// a transparent flex row that spans the columns, the inner is the
+		// visible pill, and the add button renders as a sibling AFTER the
+		// inner (after the pill) so the header shrinks to make room for it.
+		// The release level renders the label directly in the title element.
+		const hierarchy = level !== 'release';
+		const content = hierarchy
+			? headerEl.createDiv({ cls: 'usm-header-inner' })
+			: headerEl;
 		// "Unassigned" section header (FR-011): mark it so the stylesheet
 		// can render a dedicated, visually distinct section (dashed border,
 		// muted text). UNASSIGNED headers are always inert — the model never
@@ -766,12 +776,12 @@ export class BoardRenderer {
 		// renderReleaseHeader) so the title does not inherit a full-box
 		// dashed border.
 		if (label === UNASSIGNED && level !== 'release') {
-			headerEl.addClass('usm-header-unassigned');
+			content.addClass('usm-header-unassigned');
 		}
 		// The label is wrapped in a span so the parent can be a flex
 		// container (vertical centering) while the span carries the
 		// ellipsis clipping.
-		const labelSpan = headerEl.createSpan({ cls: 'usm-header-label' });
+		const labelSpan = content.createSpan({ cls: 'usm-header-label' });
 		labelSpan.setText(this.displayLabel(label));
 		if (linkPath === undefined) {
 			// Plain-text value → inert visual label.

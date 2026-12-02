@@ -5,7 +5,7 @@
  * - header: the card title (already resolved via the title cascade in
  *   `story-attributes.ts`, FR-009), clamped to a few lines via CSS
  *   `-webkit-line-clamp` (see `styles.css`);
- * - footer: a badge showing the Release value only (FR-010 — no status
+ * - footer: a chips element showing the Release value only (FR-010 — no status
  *   attribute in the MVP);
  * - click / Enter / Space opens the linked note in the standard view
  *   (FR-019);
@@ -19,7 +19,7 @@
  * `src/ui/en.ts`). The dimmed styling (reduced opacity, dashed border,
  * no hover/focus affordances) is defined in `styles.css`.
  *
- * All note-derived strings (title, badge, hint) are inserted as text nodes
+ * All note-derived strings (title, chips, hint) are inserted as text nodes
  * (FR-016) — never via `innerHTML` — so note content can never execute as
  * markup.
  *
@@ -72,14 +72,14 @@ export function createStoryCard(
 		header.setAttribute('data-usm-path', entry.targetPath);
 	}
 
-	// Footer: the Release badge (FR-010 — Release value only in the MVP).
-	// The footer is always present for consistent card height; the badge is
+	// Footer: the Release chips (FR-010 — Release value only in the MVP).
+	// The footer is always present for consistent card height; the chips are
 	// added only when a Release value exists.
 	const footer = card.createDiv({ cls: 'usm-story-card-footer' });
 	const release = entry.attributes.release;
 	if (release !== null) {
-		const badge = footer.createSpan({ cls: 'usm-story-card-badge' });
-		badge.setText(release.text);
+		const chips = footer.createSpan({ cls: 'usm-story-card-chips' });
+		chips.setText(release.text);
 	}
 
 	// Broken links have no note to open → the card is a dimmed, inert

@@ -59,7 +59,7 @@ The user grabs the title bar of a release and drags it up/down the board; the wh
 
 The user adds new objects from the board UI:
 
-- **Story**: via the "+ Add story" button aligned to the bottom of each epic-column container; each button adds a story to the column it belongs to and the release section it belongs to. A new story file is created per the story template, filled with the epic/task/activity/release relations; the link is added to the board file; and the new story immediately enters inline title editing.
+- **Story**: via the full-width "+ Add story" button rendered directly below the cards in each epic-column container; each button adds a story to the column it belongs to and the release section it belongs to. A new story file is created per the story template, filled with the epic/task/activity/release relations; the link is added to the board file; and the new story immediately enters inline title editing.
 - **Epic / Task / Activity**: via a context menu on the object, an "Add" empty-state button, or the hover/focus "+" button on the right side of the object; the new object is inserted directly to the right of the object it was triggered on. The md file is created with the hierarchy relations; the link is added to the board file; and the new object immediately enters inline title editing.
 - **Release**: via the "+ Add release" button below the last release (left-aligned) or via the context menu on a release title bar; the new release is appended at the end (button) or created directly below the release whose menu was opened. The md file is created with the relations (where applicable); the link is added to the board file; and the new release immediately enters inline title editing.
 
@@ -256,7 +256,7 @@ One module owns all formatting and ordering of the board file's content: it arra
 
 **Adding objects (FR-020–FR-029)**
 
-- **FR-020**: A "+ Add story" button MUST be aligned to the bottom of every epic-column container; it adds a story to the column and the release section it belongs to.
+- **FR-020**: A "+ Add story" button MUST be rendered full-width, directly below the cards in every epic-column container; it adds a story to the column and the release section it belongs to.
 - **FR-021**: Adding a story MUST create a new md file per the story template, filled with the relations (epic / task / activity / release), link it in the board file, and enter inline title editing on the new story.
 - **FR-022**: An "Add epic / task / activity" action MUST be available via (a) the context menu on the object, (b) an "Add activity / Add task / Add epic" empty-state button, and (c) the hover/focus "+" button on the right side inside the object.
 - **FR-023**: Adding an epic/task/activity MUST insert the new object directly to the right of the object it was triggered on (within the same level / activity / task / release context), create its md file per the template with the relations, link it in the board file, and enter inline title editing.

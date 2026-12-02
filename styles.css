@@ -92,10 +92,13 @@ children's columns, Task cells span their Epic children's columns, and Epic
 cells are leaf columns (FR-005). Placement is driven by --usm-col /
 --usm-row (set by the renderer); auto-placement packs each row's cells
 left-to-right. */
-/* Header cells as accent-tinted cards (US9, Figma node 76:421, refactor-
-concept.md 7.1). The accent shades are derived via color-mix() over
-var(--interactive-accent) so light/dark themes adapt (no hard-coded colors,
-Principle I). */
+/* Header cells are grid items spanning their columns (transparent flex
+row): the visible accent-tinted pill is the inner element (Figma "Top
+instance header - Activity, Task, Epic"), and the hover/focus add button
+renders as a sibling AFTER the pill (Figma "Row cointainer": header shrinks
+to make room for the button at the right). The accent shades are derived
+via color-mix() over var(--interactive-accent) so light/dark themes adapt
+(no hard-coded colors, Principle I). */
 .usm-header-cell--activity,
 .usm-header-cell--task,
 .usm-header-cell--epic {
@@ -103,13 +106,25 @@ Principle I). */
 	grid-row: var(--usm-row);
 	display: flex;
 	align-items: center;
-	padding: 0 var(--size-4-3);
+	gap: var(--size-4-2);
+	min-width: 0;
+}
+
+/* The bordered "Top instance" pill. Fills the cell at rest (no button) and
+shrinks to leave room for the hover-revealed add button on its right. */
+.usm-header-inner {
+	display: flex;
+	align-items: center;
+	flex: 1 1 0%;
+	min-width: 0;
+	height: var(--usm-header-h);
+	padding: 0 var(--size-4-2) 0 var(--size-4-3);
 	border: 1px solid color-mix(in oklch, var(--interactive-accent) 30%, var(--background-primary));
 	border-radius: var(--radius-m);
 	background-color: color-mix(in oklch, var(--interactive-accent) 8%, var(--background-primary));
 	color: var(--interactive-accent);
 	font-size: var(--font-small);
-	font-weight: var(--font-semibold);
+	font-weight: var(--font-bold);
 }
 
 /* Header label (Activity / Task / Epic / Release): the text node wrapped
@@ -117,6 +132,7 @@ in a span so the parent can be a flex container (vertical centering) while
 the span carries the ellipsis clipping (Q15 part 1, user review). */
 .usm-header-label {
 	display: block;
+	flex: 1;
 	min-width: 0;
 	white-space: nowrap;
 	overflow: hidden;
@@ -206,14 +222,15 @@ of the layout and out of the accessibility tree. */
 	display: none;
 }
 
-/* Hierarchy "+" add button (T018): hidden until the cell is hovered or
-contains focus, then shown on the right side of the header — a small
-accent box (Figma "Top instance header /Add button" hover state: pale
-violet fill, 1px accent border, 16px accent plus glyph). Stays in the
-flex flow (flex: none) so the label reserves the space. */
+/* Hierarchy "+" add button (T018): hidden at rest (display: none — no
+layout footprint, out of the accessibility tree) and shown on the right
+side AFTER the header pill on hover/focus — a small accent box (Figma
+"Top instance header /Add button": pale violet fill, 1px accent border,
+16px accent plus glyph). The pill fills the cell at rest and shrinks to
+leave room for the button on hover/focus. */
 .usm-add-btn {
+	display: none;
 	flex: none;
-	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	width: 24px;
@@ -226,9 +243,6 @@ flex flow (flex: none) so the label reserves the space. */
 	color: var(--interactive-accent);
 	line-height: 1;
 	cursor: pointer;
-	opacity: 0;
-	pointer-events: none;
-	transition: opacity 0.12s ease;
 }
 .usm-add-btn svg {
 	width: 16px;
@@ -240,8 +254,7 @@ flex flow (flex: none) so the label reserves the space. */
 .usm-header-cell--task:focus-within .usm-add-btn,
 .usm-header-cell--epic:hover .usm-add-btn,
 .usm-header-cell--epic:focus-within .usm-add-btn {
-	opacity: 1;
-	pointer-events: auto;
+	display: inline-flex;
 }
 .usm-add-btn:hover,
 .usm-add-btn:focus-visible {
@@ -251,25 +264,36 @@ flex flow (flex: none) so the label reserves the space. */
 	outline: none;
 }
 
-/* "+ Add story" button (T017): bottom of the Epic column. Ghost variant
+/* "+ Add story" button (T017): full-width, directly below the cards in the
+Epic column (Figma "Task Column" — Add story instance). Ghost variant
 (Figma Button set — State=Default/Hover, Variant=Ghost): transparent,
-unbordered, radius 0 at rest; on hover a fill and a 4px radius. */
+unbordered, radius 5 at rest (height 30px); on hover a fill. The columns
+are content-height, so the button sits right below the cards (8px gap) —
+it is not pinned to the bottom of the column. */
 .usm-add-story-btn {
-	flex: none;
-	margin-top: auto;
-	padding: var(--size-4-2);
+	display: flex;
+	align-self: stretch;
+	box-sizing: border-box;
+	width: 100%;
+	height: 30px;
+	padding: 7px 12px;
 	border: none;
-	border-radius: 0;
+	border-radius: 5px;
 	background: transparent !important;
 	box-shadow: none !important;
 	color: var(--text-muted);
-	font-size: var(--font-small);
+	font-size: 13px;
+	font-weight: 400;
 	cursor: pointer;
-	display: inline-flex;
 	align-items: center;
+	justify-content: flex-start;
 	gap: var(--size-4-2);
 }
-.usm-add-story-btn svg,
+.usm-add-story-btn svg {
+	width: 16px;
+	height: 16px;
+	flex: none;
+}
 .usm-add-release-btn svg {
 	width: 1.1em;
 	height: 1.1em;
@@ -279,23 +303,24 @@ unbordered, radius 0 at rest; on hover a fill and a 4px radius. */
 .usm-add-story-btn:focus-visible {
 	color: var(--text-normal);
 	background: var(--background-modifier-hover) !important;
-	border-radius: var(--radius-s);
 	outline: none;
 }
 
 /* "+ Add release" button (T019): below the last release section. Bordered
 variant (Figma Button set — State=Default/Hover, Variant=Bordered): 1px
-border, radius 8, transparent background, muted label. */
+border, radius 5, transparent background, muted label; hover gains the
+accent border only (no fill change, per the Figma variant). */
 .usm-add-release-btn {
 	flex: none;
 	align-self: flex-start;
-	padding: var(--size-4-2);
+	height: 30px;
+	padding: 7px 12px;
 	border: 1px solid var(--background-modifier-border) !important;
-	border-radius: var(--radius-m);
+	border-radius: 5px;
 	background: transparent !important;
 	box-shadow: none !important;
 	color: var(--text-muted);
-	font-size: var(--font-small);
+	font-size: 13px;
 	cursor: pointer;
 	display: inline-flex;
 	align-items: center;
@@ -305,7 +330,6 @@ border, radius 8, transparent background, muted label. */
 .usm-add-release-btn:focus-visible {
 	color: var(--text-normal);
 	border-color: var(--interactive-accent);
-	background: var(--background-modifier-hover) !important;
 	outline: none;
 }
 
@@ -322,6 +346,7 @@ construction (R-18). */
 	display: grid;
 	grid-template-columns: var(--usm-grid-cols);
 	gap: var(--size-4-1);
+	align-items: start;
 	align-content: start;
 }
 
@@ -349,22 +374,37 @@ that column in this release (FR-008). Rendered as a light rounded container
 
 /* Wikilink attribute header (FR-007): a header value that is a wikilink
 renders as a clickable, keyboard-accessible link that opens the linked
-note. Plain-text values keep the inert label styling above. */
+note. Plain-text values keep the inert label styling above. The cell is the
+interaction target; the visible pill (.usm-header-inner) carries the link
+color and the hover/focus affordance. */
 .usm-header-link {
 	cursor: pointer;
 	color: var(--link-color);
 }
 
-.usm-header-link:hover {
+.usm-header-link .usm-header-inner {
+	color: var(--link-color);
+}
+
+.usm-header-link:hover .usm-header-inner {
 	background-color: var(--background-modifier-hover);
 }
 
-.usm-header-link:focus-visible {
+.usm-header-link:focus-visible .usm-header-inner {
 	outline: 2px solid var(--interactive-accent);
 	outline-offset: -2px;
 }
 
-/* Story card (T015). Interactive card: clamped title, Release badge, and
+/* Release title: the title element itself is the link target. */
+.usm-release-title.usm-header-link:hover {
+	background-color: var(--background-modifier-hover);
+}
+.usm-header-link.usm-release-title:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: -2px;
+}
+
+/* Story card (T015). Interactive card: clamped title, Release chips, and
 click / Enter / Space to open the linked note (FR-019). Keyboard accessible
 via tabindex + role=button (Constitution Principle IV). */
 .usm-story-card {
@@ -402,8 +442,8 @@ via tabindex + role=button (Constitution Principle IV). */
 	min-height: var(--size-4-1);
 }
 
-/* Release badge in the card footer (FR-010: Release value only in MVP). */
-.usm-story-card-badge {
+/* Release chips in the card footer (FR-010: Release value only in MVP). */
+.usm-story-card-chips {
 	display: inline-block;
 	padding: 2px var(--size-4-1);
 	border-radius: var(--radius-s);
@@ -505,25 +545,32 @@ colors come from Obsidian CSS variables (Principle I). */
 }
 
 /* Primary dialog button (Filled variant, Figma Button set): secondary
-fill, 1px border, radius 8, 90px min-width, centered label. */
+fill, 1px border, radius 5, 90px min-width, 30px height, centered label. */
 .usm-confirm-dialog-button {
 	min-width: 90px;
-	padding: var(--size-4-2);
+	height: 30px;
+	padding: 7px 12px;
 	border: 1px solid var(--background-modifier-border) !important;
-	border-radius: var(--radius-m);
+	border-radius: 5px;
 	background-color: var(--background-secondary) !important;
 	color: var(--text-normal);
+	font-size: 13px;
 	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
 }
 
 .usm-confirm-dialog-button:hover,
 .usm-confirm-dialog-button:focus-visible {
 	border-color: var(--interactive-accent) !important;
+	background-color: var(--background-modifier-hover) !important;
 	outline: none;
 }
 
 /* Cancel dialog button (Bordered variant): 1px border, transparent
-background, muted label; on hover gains the hover fill and normal label. */
+background, muted label; on hover gains the accent border and normal label
+(no fill change, per the Figma Bordered variant). */
 .usm-confirm-dialog-button--cancel {
 	background-color: transparent !important;
 	color: var(--text-muted);
@@ -531,7 +578,7 @@ background, muted label; on hover gains the hover fill and normal label. */
 .usm-confirm-dialog-button--cancel:hover,
 .usm-confirm-dialog-button--cancel:focus-visible {
 	color: var(--text-normal);
-	background-color: var(--background-modifier-hover) !important;
+	border-color: var(--interactive-accent) !important;
 	outline: none;
 }
 
@@ -600,8 +647,9 @@ inside its parent, and uses the accent color for focus. */
 }
 
 /* "+ Add ..." buttons (T011, US3/US9). Rendered as dashed, muted buttons
-that light up on hover; used for the bottom-of-column story button, the
-+ Add release button, and the empty-state buttons (the button IS the
+that light up on hover; used for the story button (rendered full-width
+below the cards, not pinned to the column bottom), the + Add release
+button, and the empty-state buttons (the button IS the
 empty state). Left-aligned by default; the renderer may extend it. */
 .usm-add-button {
 	display: block;
