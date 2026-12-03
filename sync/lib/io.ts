@@ -5,8 +5,8 @@
  * (`missing-file`, `malformed-json`, ...), never a raw throw. No Figma /
  * network access here. Nothing in `sync/domain/` touches `fs`.
  */
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { err, ok, syncError, type Result } from '../domain/errors.ts';
 
 /** Resolve the repo root: explicit root, else cwd (skill always runs from repo root). */
@@ -102,6 +102,41 @@ export function readRawFile(path: string): string | null | undefined {
 		return readFileSync(path, 'utf8');
 	} catch (e) {
 		return (e as { code?: string })?.code === 'ENOENT' ? null : undefined;
+	}
+}
+
+
+/**
+ * Atomic write: temp-then-rename in the SAME directory (never a partial
+ * page). Never creates the destination directory — the caller does.
+ * Temp file is always removed on failure; a pre-existing target is never
+ * truncated or overwritten on a failed write/rename.
+ */
+export function writeAtomic(path: string, content: string): Result<void> {
+	const target = path;
+	const temp = join(dirname(target), `.${basename(target)}.tmp`);
+	try {
+		writeFileSync(temp, content, 'utf8');
+	} catch (e) {
+		const msg = e instanceof Error ? e.message : 'write failed';
+		try {
+			rmSync(temp, { force: true });
+		} catch {
+			// best-effort temp cleanup
+		}
+		return err(syncError('missing-file', `cannot write ${target}: ${msg}`));
+	}
+	try {
+		renameSync(temp, target);
+		return ok(undefined);
+	} catch (e) {
+		const msg = e instanceof Error ? e.message : 'write failed';
+		try {
+			rmSync(temp, { force: true });
+		} catch {
+			// best-effort temp cleanup
+		}
+		return err(syncError('missing-file', `cannot write ${target}: ${msg}`));
 	}
 }
 

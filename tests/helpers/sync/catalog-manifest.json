@@ -1,0 +1,246 @@
+{
+  "version": "1",
+  "updatedAt": "2026-01-01T00:00:00.000Z",
+  "components": [
+    {
+      "id": "story",
+      "name": "Story",
+      "figmaNodeId": "200:101",
+      "codePaths": [
+        "src/ui/story-card.ts",
+        "styles.css"
+      ],
+      "variants": [],
+      "variantCoverage": "none",
+      "syncStatus": "unknown",
+      "lastSyncedAt": null,
+      "notes": null
+    },
+    {
+      "id": "chips",
+      "name": "Chips",
+      "figmaNodeId": "200:102",
+      "codePaths": [
+        "src/ui/story-card.ts",
+        "styles.css"
+      ],
+      "variants": [],
+      "variantCoverage": "none",
+      "syncStatus": "unknown",
+      "lastSyncedAt": null,
+      "notes": null
+    },
+    {
+      "id": "top-instance",
+      "name": "Top instance (Activity/Task/Epic)",
+      "figmaNodeId": "200:103",
+      "codePaths": [
+        "src/ui/board-renderer.ts",
+        "styles.css"
+      ],
+      "variants": [],
+      "variantCoverage": "none",
+      "syncStatus": "unknown",
+      "lastSyncedAt": null,
+      "notes": null
+    },
+    {
+      "id": "task-column",
+      "name": "Task Column",
+      "figmaNodeId": "200:104",
+      "codePaths": [
+        "src/ui/board-renderer.ts",
+        "styles.css"
+      ],
+      "variants": [],
+      "variantCoverage": "none",
+      "syncStatus": "unknown",
+      "lastSyncedAt": null,
+      "notes": null
+    },
+    {
+      "id": "icon-frame",
+      "name": "Icon frame",
+      "figmaNodeId": "200:105",
+      "codePaths": [
+        "src/ui/board-renderer.ts",
+        "styles.css"
+      ],
+      "variants": [
+        {
+          "kind": "icon",
+          "axis": "Icon",
+          "values": [
+            "Diary",
+            "Body",
+            "Error",
+            "Mail",
+            "Close",
+            "Back arrow",
+            "Search",
+            "Rotate",
+            "Chevron Backward",
+            "Chevron Forward",
+            "Backspace",
+            "Fingerprint",
+            "Fingerprint Off",
+            "Cropfree",
+            "Account",
+            "Undo",
+            "More vertical",
+            "Gesture",
+            "Draw",
+            "Eraser"
+          ],
+          "figmaAxisIds": [],
+          "codeRepresentation": "Obsidian built-in icon name (setIcon) / inline SVG / CSS class"
+        },
+        {
+          "kind": "size",
+          "axis": "Size",
+          "values": [
+            "Regular",
+            "Small"
+          ],
+          "figmaAxisIds": [],
+          "codeRepresentation": "CSS class suffix"
+        },
+        {
+          "kind": "fill",
+          "axis": "Fill",
+          "values": [
+            "True",
+            "False"
+          ],
+          "figmaAxisIds": [],
+          "codeRepresentation": "CSS class suffix"
+        },
+        {
+          "kind": "active",
+          "axis": "Active",
+          "values": [
+            "True",
+            "False"
+          ],
+          "figmaAxisIds": [],
+          "codeRepresentation": "CSS class suffix"
+        }
+      ],
+      "variantCoverage": "partial",
+      "syncStatus": "unknown",
+      "lastSyncedAt": null,
+      "duplicates": [
+        {
+          "nodeId": "25:2036",
+          "note": "duplicate Chevron Backward \u2014 also present as 25:2040; report, never merge"
+        },
+        {
+          "nodeId": "25:2040",
+          "note": "duplicate Chevron Backward \u2014 also present as 25:2036; report, never merge"
+        }
+      ],
+      "notes": null
+    },
+    {
+      "id": "release-header",
+      "name": "Release header frame",
+      "figmaNodeId": "200:108",
+      "codePaths": [
+        "src/ui/board-renderer.ts",
+        "styles.css"
+      ],
+      "variants": [
+        {
+          "kind": "state",
+          "axis": "State",
+          "values": [
+            "Open",
+            "Close"
+          ],
+          "figmaAxisIds": [],
+          "codeRepresentation": "CSS class / chevron orientation"
+        }
+      ],
+      "variantCoverage": "partial",
+      "syncStatus": "unknown",
+      "lastSyncedAt": null,
+      "notes": null
+    },
+    {
+      "id": "release",
+      "name": "Release frame",
+      "figmaNodeId": "200:109",
+      "codePaths": [
+        "src/ui/board-renderer.ts",
+        "styles.css"
+      ],
+      "variants": [
+        {
+          "kind": "state",
+          "axis": "State",
+          "values": [
+            "Open",
+            "Closed"
+          ],
+          "figmaAxisIds": [],
+          "codeRepresentation": "CSS class / grid row visibility"
+        }
+      ],
+      "variantCoverage": "partial",
+      "syncStatus": "unknown",
+      "lastSyncedAt": null,
+      "notes": null
+    },
+    {
+      "id": "add-button",
+      "name": "Top instance header /Add button",
+      "figmaNodeId": "200:110",
+      "codePaths": [
+        "src/ui/board-renderer.ts",
+        "styles.css"
+      ],
+      "variants": [],
+      "variantCoverage": "none",
+      "syncStatus": "unknown",
+      "lastSyncedAt": null,
+      "notes": null
+    },
+    {
+      "id": "button",
+      "name": "Button",
+      "figmaNodeId": "200:111",
+      "codePaths": [
+        "src/ui/board-renderer.ts",
+        "src/ui/dialogs.ts",
+        "styles.css"
+      ],
+      "variants": [
+        {
+          "kind": "state",
+          "axis": "State",
+          "values": [
+            "Default",
+            "Hover"
+          ],
+          "figmaAxisIds": [],
+          "codeRepresentation": "CSS :hover / accent states"
+        },
+        {
+          "kind": "fill",
+          "axis": "Variant",
+          "values": [
+            "Ghost",
+            "Bordered",
+            "Filled"
+          ],
+          "figmaAxisIds": [],
+          "codeRepresentation": "CSS class (.usm-add-btn, .usm-add-release-btn, .usm-confirm-dialog-button)"
+        }
+      ],
+      "variantCoverage": "partial",
+      "syncStatus": "unknown",
+      "lastSyncedAt": null,
+      "notes": "Synthetic fixture \u2014 Button is dialogs-based (Modal runtime); not captured in the Components section."
+    }
+  ]
+}

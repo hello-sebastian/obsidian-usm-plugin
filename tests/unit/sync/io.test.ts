@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -10,6 +10,7 @@ import {
 	resolveRepoPath,
 	resolveRepoRoot,
 	saveJsonFile,
+	writeAtomic,
 } from '../../../sync/lib/io.ts';
 import { isErr, isOk } from '../../../sync/domain/errors.ts';
 
@@ -132,3 +133,64 @@ describe('repo-root path resolution', () => {
 		expect(files.some((f) => f.includes('test-vault'))).toBe(false);
 	});
 });
+
+describe('writeAtomic', () => {
+	it('writes content via temp-then-rename', () => {
+		const p = join(dir, 'page.html');
+		const r = writeAtomic(p, '<html>ok</html>\n');
+		expect(isOk(r)).toBe(true);
+		expect(readFileSync(p, 'utf8')).toBe('<html>ok</html>\n');
+		// no temp file left behind
+		expect(readDirNames().some((n) => n.endsWith('.tmp'))).toBe(false);
+	});
+
+	it('overwrites a pre-existing target on success', () => {
+		const p = join(dir, 'page.html');
+		writeFileSync(p, 'old');
+		const r = writeAtomic(p, 'new');
+		expect(isOk(r)).toBe(true);
+		expect(readFileSync(p, 'utf8')).toBe('new');
+	});
+
+	it('rename failure: pre-existing target untouched + temp removed', () => {
+		// make rename fail by creating the target as a directory
+		const blocker = join(dir, 'target-as-dir');
+		mkdirSync(blocker);
+		const r = writeAtomic(blocker, 'x');
+		expect(isErr(r)).toBe(true);
+		if (isErr(r)) expect(r.error.code).toBe('missing-file');
+		// target directory untouched, no temp file remains in the directory
+		expect(existsSync(blocker)).toBe(true);
+		expect(readDirNames().some((n) => n.endsWith('.tmp'))).toBe(false);
+	});
+
+	it('write failure (unwritable parent): error, temp removed, no raw throw', () => {
+		const p = join(dir, 'missing-parent', 'page.html');
+		const r = writeAtomic(p, 'x');
+		expect(isErr(r)).toBe(true);
+		if (isErr(r)) expect(r.error.code).toBe('missing-file');
+		// no temp file left behind anywhere
+		expect(readDirNames().every((n) => !n.endsWith('.tmp'))).toBe(true);
+	});
+
+	it('does not create the absent destination directory (caller creates it)', () => {
+		const sub = join(dir, 'does-not-exist');
+		const r = writeAtomic(join(sub, 'p.html'), 'x');
+		expect(isErr(r)).toBe(true);
+		// directory was not created by the helper
+		expect(existsSync(sub)).toBe(false);
+	});
+});
+
+function readDirNames(): string[] {
+	const files: string[] = [];
+	const walk = (p: string) => {
+		for (const entry of readdirSync(p, { withFileTypes: true })) {
+			const abs = join(p, entry.name);
+			if (entry.isDirectory()) walk(abs);
+			else files.push(entry.name);
+		}
+	};
+	walk(dir);
+	return files;
+}

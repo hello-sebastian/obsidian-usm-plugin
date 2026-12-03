@@ -1,0 +1,398 @@
+{
+  "defaultInlineCap": 4,
+  "fallbackReason": "preview-unavailable \u2014 no renderable target for this component",
+  "note": "variantSelectors intentionally empty pending T010 verification (provisional pairing; not a deliberate \"no variants\" decision). Entries with fixture: null (icon-frame, button) declare no renderable target.",
+  "components": {
+    "story": {
+      "module": "src/ui/story-card.ts",
+      "export": "createStoryCard",
+      "fixture": {
+        "kind": "story-entry",
+        "clock": "2026-01-01T00:00:00Z",
+        "entry": {
+          "id": "Fixture.md::0",
+          "targetPath": "Fixture/Story.md",
+          "displayText": "Fixture Story",
+          "title": "Fixture Story",
+          "isBroken": false,
+          "bodyLineIndex": 0,
+          "attributes": {
+            "activity": {
+              "text": "Fixture Activity"
+            },
+            "task": {
+              "text": "Fixture Task"
+            },
+            "epic": {
+              "text": "Fixture Epic"
+            },
+            "release": {
+              "text": "Fixture Release"
+            }
+          }
+        }
+      },
+      "extractor": ".usm-story-card",
+      "variantSelectors": {},
+      "inlineCap": 4,
+      "fallbackReason": "preview-unavailable \u2014 story-card renderer failed or did not render"
+    },
+    "chips": {
+      "module": "src/ui/story-card.ts",
+      "export": "createStoryCard",
+      "fixture": {
+        "kind": "story-entry",
+        "clock": "2026-01-01T00:00:00Z",
+        "entry": {
+          "id": "Fixture.md::0",
+          "targetPath": "Fixture/Story.md",
+          "displayText": "Fixture Story",
+          "title": "Fixture Story",
+          "isBroken": false,
+          "bodyLineIndex": 0,
+          "attributes": {
+            "activity": {
+              "text": "Fixture Activity"
+            },
+            "task": {
+              "text": "Fixture Task"
+            },
+            "epic": {
+              "text": "Fixture Epic"
+            },
+            "release": {
+              "text": "Fixture Release"
+            }
+          }
+        }
+      },
+      "extractor": ".usm-story-card-chips",
+      "variantSelectors": {},
+      "inlineCap": 4,
+      "fallbackReason": "preview-unavailable \u2014 chips sub-tree failed or did not render"
+    },
+    "top-instance": {
+      "module": "src/ui/board-renderer.ts",
+      "export": "BoardRenderer",
+      "fixture": {
+        "kind": "board",
+        "clock": "2026-01-01T00:00:00Z",
+        "activities": [
+          {
+            "activity": "Fixture Activity",
+            "tasks": [
+              {
+                "task": "Fixture Task",
+                "epics": [
+                  "Fixture Epic"
+                ]
+              }
+            ]
+          }
+        ],
+        "releases": [
+          "Fixture Release"
+        ],
+        "cells": {
+          "fixture-activity::fixture-task::fixture-epic::fixture-release": [
+            {
+              "id": "Fixture.md::0",
+              "targetPath": "Fixture/Story.md",
+              "displayText": "Fixture Story",
+              "title": "Fixture Story",
+              "isBroken": false,
+              "bodyLineIndex": 0,
+              "attributes": {
+                "activity": {
+                  "text": "Fixture Activity"
+                },
+                "task": {
+                  "text": "Fixture Task"
+                },
+                "epic": {
+                  "text": "Fixture Epic"
+                },
+                "release": {
+                  "text": "Fixture Release"
+                }
+              }
+            }
+          ]
+        },
+        "headerLinks": {},
+        "unassigned": {
+          "activity": false,
+          "task": false,
+          "epic": false,
+          "release": false
+        }
+      },
+      "extractor": ".usm-header-inner",
+      "variantSelectors": {},
+      "inlineCap": 4,
+      "fallbackReason": "preview-unavailable \u2014 board renderer failed or did not render the header"
+    },
+    "task-column": {
+      "module": "src/ui/board-renderer.ts",
+      "export": "BoardRenderer",
+      "fixture": {
+        "kind": "board",
+        "clock": "2026-01-01T00:00:00Z",
+        "activities": [
+          {
+            "activity": "Fixture Activity",
+            "tasks": [
+              {
+                "task": "Fixture Task",
+                "epics": [
+                  "Fixture Epic"
+                ]
+              }
+            ]
+          }
+        ],
+        "releases": [
+          "Fixture Release"
+        ],
+        "cells": {
+          "fixture-activity::fixture-task::fixture-epic::fixture-release": [
+            {
+              "id": "Fixture.md::0",
+              "targetPath": "Fixture/Story.md",
+              "displayText": "Fixture Story",
+              "title": "Fixture Story",
+              "isBroken": false,
+              "bodyLineIndex": 0,
+              "attributes": {
+                "activity": {
+                  "text": "Fixture Activity"
+                },
+                "task": {
+                  "text": "Fixture Task"
+                },
+                "epic": {
+                  "text": "Fixture Epic"
+                },
+                "release": {
+                  "text": "Fixture Release"
+                }
+              }
+            }
+          ]
+        },
+        "headerLinks": {},
+        "unassigned": {
+          "activity": false,
+          "task": false,
+          "epic": false,
+          "release": false
+        }
+      },
+      "extractor": ".usm-epic-column",
+      "variantSelectors": {},
+      "inlineCap": 4,
+      "fallbackReason": "preview-unavailable \u2014 board renderer failed or did not render the epic column"
+    },
+    "icon-frame": {
+      "module": "src/ui/board-renderer.ts",
+      "export": null,
+      "fixture": null,
+      "extractor": null,
+      "variantSelectors": {},
+      "inlineCap": 4,
+      "fallbackReason": "preview-unavailable \u2014 no discrete icon-frame render target in the codebase (icons render via the obsidian setIcon helper as inline SVG; no extractable sub-tree)"
+    },
+    "release-header": {
+      "module": "src/ui/board-renderer.ts",
+      "export": "BoardRenderer",
+      "fixture": {
+        "kind": "board",
+        "clock": "2026-01-01T00:00:00Z",
+        "activities": [
+          {
+            "activity": "Fixture Activity",
+            "tasks": [
+              {
+                "task": "Fixture Task",
+                "epics": [
+                  "Fixture Epic"
+                ]
+              }
+            ]
+          }
+        ],
+        "releases": [
+          "Fixture Release"
+        ],
+        "cells": {
+          "fixture-activity::fixture-task::fixture-epic::fixture-release": [
+            {
+              "id": "Fixture.md::0",
+              "targetPath": "Fixture/Story.md",
+              "displayText": "Fixture Story",
+              "title": "Fixture Story",
+              "isBroken": false,
+              "bodyLineIndex": 0,
+              "attributes": {
+                "activity": {
+                  "text": "Fixture Activity"
+                },
+                "task": {
+                  "text": "Fixture Task"
+                },
+                "epic": {
+                  "text": "Fixture Epic"
+                },
+                "release": {
+                  "text": "Fixture Release"
+                }
+              }
+            }
+          ]
+        },
+        "headerLinks": {},
+        "unassigned": {
+          "activity": false,
+          "task": false,
+          "epic": false,
+          "release": false
+        }
+      },
+      "extractor": ".usm-release-header",
+      "variantSelectors": {},
+      "inlineCap": 4,
+      "fallbackReason": "preview-unavailable \u2014 board renderer failed or did not render the release header"
+    },
+    "release": {
+      "module": "src/ui/board-renderer.ts",
+      "export": "BoardRenderer",
+      "fixture": {
+        "kind": "board",
+        "clock": "2026-01-01T00:00:00Z",
+        "activities": [
+          {
+            "activity": "Fixture Activity",
+            "tasks": [
+              {
+                "task": "Fixture Task",
+                "epics": [
+                  "Fixture Epic"
+                ]
+              }
+            ]
+          }
+        ],
+        "releases": [
+          "Fixture Release"
+        ],
+        "cells": {
+          "fixture-activity::fixture-task::fixture-epic::fixture-release": [
+            {
+              "id": "Fixture.md::0",
+              "targetPath": "Fixture/Story.md",
+              "displayText": "Fixture Story",
+              "title": "Fixture Story",
+              "isBroken": false,
+              "bodyLineIndex": 0,
+              "attributes": {
+                "activity": {
+                  "text": "Fixture Activity"
+                },
+                "task": {
+                  "text": "Fixture Task"
+                },
+                "epic": {
+                  "text": "Fixture Epic"
+                },
+                "release": {
+                  "text": "Fixture Release"
+                }
+              }
+            }
+          ]
+        },
+        "headerLinks": {},
+        "unassigned": {
+          "activity": false,
+          "task": false,
+          "epic": false,
+          "release": false
+        }
+      },
+      "extractor": ".usm-release",
+      "variantSelectors": {},
+      "inlineCap": 4,
+      "fallbackReason": "preview-unavailable \u2014 board renderer failed or did not render the release section"
+    },
+    "add-button": {
+      "module": "src/ui/board-renderer.ts",
+      "export": "BoardRenderer",
+      "fixture": {
+        "kind": "board",
+        "clock": "2026-01-01T00:00:00Z",
+        "activities": [
+          {
+            "activity": "Fixture Activity",
+            "tasks": [
+              {
+                "task": "Fixture Task",
+                "epics": [
+                  "Fixture Epic"
+                ]
+              }
+            ]
+          }
+        ],
+        "releases": [
+          "Fixture Release"
+        ],
+        "cells": {
+          "fixture-activity::fixture-task::fixture-epic::fixture-release": [
+            {
+              "id": "Fixture.md::0",
+              "targetPath": "Fixture/Story.md",
+              "displayText": "Fixture Story",
+              "title": "Fixture Story",
+              "isBroken": false,
+              "bodyLineIndex": 0,
+              "attributes": {
+                "activity": {
+                  "text": "Fixture Activity"
+                },
+                "task": {
+                  "text": "Fixture Task"
+                },
+                "epic": {
+                  "text": "Fixture Epic"
+                },
+                "release": {
+                  "text": "Fixture Release"
+                }
+              }
+            }
+          ]
+        },
+        "headerLinks": {},
+        "unassigned": {
+          "activity": false,
+          "task": false,
+          "epic": false,
+          "release": false
+        }
+      },
+      "extractor": ".usm-add-btn",
+      "variantSelectors": {},
+      "inlineCap": 4,
+      "fallbackReason": "preview-unavailable \u2014 board renderer failed or did not render the add button"
+    },
+    "button": {
+      "module": "src/ui/dialogs.ts",
+      "export": null,
+      "fixture": null,
+      "extractor": null,
+      "variantSelectors": {},
+      "inlineCap": 4,
+      "fallbackReason": "preview-unavailable \u2014 Button is dialogs-based (Modal runtime); cannot render under the jsdom preview harness"
+    }
+  }
+}
