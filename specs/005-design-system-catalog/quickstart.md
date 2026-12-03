@@ -34,7 +34,7 @@ Runnable validation scenarios. Each is self-contained and verifiable with the re
 
 1. Corrupt an input mid-generation (or make the preview map invalid); expect non-zero exit, `{ "status": "error", "error": { code, message } }` on stdout, and **no** overwrite of a previously good page.
 2. Remove/corrupt `styles.css`; expect exit 1 with the exact reason; no partial page.
-3. Delete a screenshot referenced by the page; the entry shows `screenshot-unavailable` + reason (never a broken image).
+3. Delete a screenshot referenced by the page; the entry shows `screenshot-missing` + reason (never a broken image).
 
 ## F. Stable anchors & vocabulary (SC-011)
 

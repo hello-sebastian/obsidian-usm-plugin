@@ -6,6 +6,7 @@ import {
 	appendAuditRecord,
 	listFiles,
 	loadJsonFile,
+	readBinaryFile,
 	readTextFile,
 	resolveRepoPath,
 	resolveRepoRoot,
@@ -194,3 +195,32 @@ function readDirNames(): string[] {
 	walk(dir);
 	return files;
 }
+
+describe('readBinaryFile', () => {
+	it('reads bytes; missing file → missing-file', () => {
+		const p = join(dir, 'img.png');
+		writeFileSync(p, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+		const r = readBinaryFile(p);
+		expect(isOk(r)).toBe(true);
+		if (isOk(r)) expect(r.value.length).toBe(4);
+		const r2 = readBinaryFile(join(dir, 'nope.png'));
+		expect(isErr(r2)).toBe(true);
+		if (isErr(r2)) expect(r2.error.code).toBe('missing-file');
+	});
+
+	it.skipIf(process.platform === 'win32')('unreadable file → unreadable-file (never a missing-file mislabel)', async () => {
+		const { chmodSync } = await import('node:fs');
+		const p = join(dir, 'locked.png');
+		writeFileSync(p, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+		chmodSync(p, 0o000);
+		try {
+			const r = readBinaryFile(p);
+			// Some environments ignore chmod (root/CI) — verify the honest branch instead of asserting a failure that never happens.
+			if (isOk(r)) return;
+			expect(isErr(r)).toBe(true);
+			if (isErr(r)) expect(r.error.code).toBe('unreadable-file');
+		} finally {
+			chmodSync(p, 0o644);
+		}
+	});
+});

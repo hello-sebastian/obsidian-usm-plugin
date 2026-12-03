@@ -14,6 +14,7 @@ export type SyncErrorKind =
 	| 'invalid-intent'
 	| 'refused-safety'
 	| 'missing-file'
+	| 'unreadable-file'
 	| 'malformed-json'
 	| 'missing-input'
 	| 'duplicate-node-id'

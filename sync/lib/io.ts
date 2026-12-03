@@ -93,6 +93,24 @@ export function appendAuditRecord(path: string, record: unknown): Result<void> {
 }
 
 /**
+ * Read a raw binary file. Missing/unreadable → `missing-file` Err with the real
+ * detail — the caller (the catalog's screenshot stage) distinguishes an absent
+ * file from an unreadable one, never fabricating a file state.
+ */
+export function readBinaryFile(path: string): Result<Buffer> {
+	try {
+		return ok(readFileSync(path));
+	} catch (e) {
+		const code = (e as { code?: string })?.code;
+		const msg = e instanceof Error ? e.message : 'cannot read file';
+		if (code === 'ENOENT') {
+			return err(syncError('missing-file', `cannot read file: ${path} (${msg})`));
+		}
+		return err(syncError('unreadable-file', `cannot read file: ${path} (${msg})`));
+	}
+}
+
+/**
  * Read raw text file byte-exact: null = missing (ENOENT), undefined = unreadable.
  * Used for atomic backup/rollback, where re-serialization (loadJsonFile/saveJsonFile)
  * would change the file's exact bytes.

@@ -23,9 +23,9 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isErr } from '../domain/errors.ts';
 import { isIso8601, MANIFEST_VERSION, validateManifest, type Manifest } from '../domain/manifest.ts';
-import { attachComparison, attachPreviews, buildCatalogPage, compareParameters, extractCodeStyles, renderPage, type CatalogMetadata, type CatalogPage, type FigmaParameterInput, type ParameterVerdict, type PreviewResult, type PreviewVariant } from '../domain/catalog.ts';
+import { attachComparison, attachPreviews, attachScreenshots, buildCatalogPage, buildScreenshotRef, compareParameters, derivedScreenshotPath, extractCodeStyles, renderPage, SKELETON_NOT_VERIFIED, type CatalogMetadata, type CatalogPage, type FigmaParameterInput, type ParameterVerdict, type PreviewResult, type PreviewVariant, type ScreenshotFileCheck, type ScreenshotRef } from '../domain/catalog.ts';
 import { emitJson, parseCliArgs } from '../lib/cli.ts';
-import { loadJsonFile, listFiles, readTextFile, resolveRepoRoot, resolveRepoPath, writeAtomic } from '../lib/io.ts';
+import { loadJsonFile, listFiles, readBinaryFile, readTextFile, resolveRepoRoot, resolveRepoPath, writeAtomic } from '../lib/io.ts';
 
 function usage(): string {
 	return 'usage: node sync/scripts/catalog.ts --manifest <path> --state <path> [--figma <file>] [--preview-map <path>] [--out <dir>]';
@@ -119,6 +119,15 @@ function validateMetadata(raw: unknown): CatalogMetadata | null {
 				}
 			}
 		}
+		if (c.screenshot !== undefined && c.screenshot !== null) {
+			if (typeof c.screenshot !== 'object' || Array.isArray(c.screenshot)) return null;
+			const sc = c.screenshot as Record<string, unknown>;
+			for (const key of ['src', 'capturedAt', 'size', 'variant', 'mode', 'relationshipToSync'] as const) {
+				if (sc[key] !== undefined && sc[key] !== null && typeof sc[key] !== 'string') return null;
+			}
+			if (sc.scale !== undefined && sc.scale !== null && typeof sc.scale !== 'number' && typeof sc.scale !== 'string') return null;
+			if (sc.hiddenLayers !== undefined && (!Array.isArray(sc.hiddenLayers) || sc.hiddenLayers.some((l) => typeof l !== 'string'))) return null;
+		}
 	}
 	return raw as CatalogMetadata;
 }
@@ -137,6 +146,49 @@ function figmaParamsOf(comp: { parameters?: readonly { name: string; value?: str
 		provenance: p.provenance ?? null,
 		mode: p.mode ?? null,
 	}));
+}
+
+/** PNG magic bytes — checked read-only; the page never embeds image content. */
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function checkScreenshotFile(path: string): ScreenshotFileCheck {
+	const bytes = readBinaryFile(path);
+	if (!bytes.ok) {
+		// ENOENT → honestly missing; any other failure (EACCES/EPERM/…) → unreadable.
+		if (bytes.error.code === 'unreadable-file') {
+			// Code-level only — the fs detail embeds the absolute path, which must never
+			// be rendered into the page (contracts/catalog-output.md: no absolute paths).
+			return { exists: false, sizeBytes: 0, magicOk: false, unreadableReason: bytes.error.code };
+		}
+		return { exists: false, sizeBytes: 0, magicOk: false };
+	}
+	const sizeBytes = bytes.value.length;
+	const magicOk = sizeBytes >= PNG_MAGIC.length && bytes.value.subarray(0, PNG_MAGIC.length).equals(PNG_MAGIC);
+	return { exists: true, sizeBytes, magicOk };
+}
+
+/**
+ * The screenshot stage (US4 / T014) — the reference path is derived from the
+ * component-id (never node-id), the file is checked read-only, and the ref is
+ * built from the session-side metadata. metadata absent → provenance marked
+ * incomplete, never fabricated; the page never embeds image content.
+ */
+function attachScreenshotsStage(page: CatalogPage, metadata: CatalogMetadata | null, outDir: string, manifestIds: ReadonlySet<string>): CatalogPage {
+	const refs: (ScreenshotRef | null)[] = [];
+	for (const entry of page.entries) {
+		const relPath = derivedScreenshotPath(entry.id);
+		const file = relPath === null
+			? { exists: false, sizeBytes: 0, magicOk: false, unreadableReason: undefined }
+			: checkScreenshotFile(join(outDir, relPath));
+		refs.push(buildScreenshotRef({
+			entry,
+			metadata,
+			file,
+			preview: entry.preview,
+			isMetadataOnly: !manifestIds.has(entry.id),
+		}));
+	}
+	return attachScreenshots(page, refs);
 }
 
 /**
@@ -360,13 +412,9 @@ async function main(): Promise<number> {
 		manifestLabel: baseName(manifestPath),
 		stateLabel: baseName(statePath),
 		metadataLabel: values.figma ? baseName(resolveRepoPath(repoRoot, values.figma)) : null,
-		// Honesty: the header lists what is NOT yet wired. Preview (US2) and comparison (US3)
-		// are wired by this pipeline — never claim them unwired.
-		notVerified: [
-			'screenshot provenance (US4 — not wired — Phase 6)',
-			'sync-date / stale wiring (US5 — not wired — Phase 7)',
-			'no Figma fetch — metadata enters session-side only',
-		],
+		// Honesty: the header lists what is NOT yet wired. Preview (US2), comparison (US3) and
+		// screenshot provenance (US4) are wired by this pipeline — never claim them unwired.
+		notVerified: [...SKELETON_NOT_VERIFIED],
 		findings,
 	});
 
@@ -404,6 +452,7 @@ async function main(): Promise<number> {
 		}
 	}
 	finalPage = attachComparisonStage(finalPage, stylesResult.value, metadata, mapCheck.map);
+	finalPage = attachScreenshotsStage(finalPage, metadata, outDir, new Set(manifest.components.map((c) => c.id)));
 	const html = renderPage(finalPage, stylesResult.value);
 
 	// write atomically — the temp file and rename happen inside the output directory

@@ -6,7 +6,7 @@
  * T009 re-specifies the test — the CLI wires that path as a catch-all now.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, cpSync, existsSync, statSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, cpSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -371,5 +371,147 @@ describe('catalog CLI — parameter comparison (T013)', () => {
 		const story = html.slice(html.indexOf('id="component-story"'), html.indexOf('id="component-chips"'));
 		expect(story).toContain('data-verdict="match"');
 		expect(story).toContain('default vs explicitly-set-equal');
+	});
+});
+
+describe('catalog CLI — screenshot stage (T014)', () => {
+	const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+
+	function screenshotSection(html: string, componentId: string): string {
+		const start = html.indexOf(`id="component-${componentId}"`);
+		expect(start).toBeGreaterThan(-1);
+		const end = html.indexOf('id="component-', start + 1);
+		const sectionHtml = html.slice(start, end === -1 ? html.length : end);
+		const shotStart = sectionHtml.indexOf('<h3>screenshot</h3>');
+		expect(shotStart).toBeGreaterThan(-1);
+		return sectionHtml.slice(shotStart);
+	}
+
+	it('default fixture run: Figma-linked entries show an honest screenshot-missing state (never a broken <img>)', () => {
+		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		for (const id of ['story', 'chips', 'icon-frame', 'top-instance', 'task-column', 'release-header', 'release', 'add-button', 'button']) {
+			const section = screenshotSection(html, id);
+			expect(section).toContain('screenshot');
+			expect(section).not.toContain('<img');
+			expect(section).toContain('screenshot-missing');
+		}
+		expect(html).not.toContain('data:image/png;base64');
+	});
+
+	it('valid PNG files render referenced <img> + alt + provenance, never base64, never match', () => {
+		const outDir = join(dir, 'out');
+		const screenshotsDir = join(outDir, 'screenshots');
+		mkdirSync(screenshotsDir, { recursive: true });
+		writeFileSync(join(screenshotsDir, 'story.png'), PNG_BYTES);
+		writeFileSync(join(screenshotsDir, 'chips.png'), PNG_BYTES);
+		writeFileSync(join(screenshotsDir, 'icon-frame.png'), PNG_BYTES);
+		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+		expect(html).not.toContain('data:image/png;base64');
+
+		const story = screenshotSection(html, 'story');
+		expect(story).toContain('<img src="screenshots/story.png"');
+		expect(story).toContain('alt="');
+		expect(story).toContain('captured-at');
+		expect(story).toContain('2026-01-01T00:00:00Z');
+		expect(story).not.toContain('data-verdict');
+		expect(story.toLowerCase()).not.toContain('match');
+
+		const chips = screenshotSection(html, 'chips');
+		expect(chips).toContain('<img src="screenshots/chips.png"');
+		expect(chips).toContain('extraLayer');
+		expect(chips).toContain('never claims clean visual verification');
+
+		const iconFrame = screenshotSection(html, 'icon-frame');
+		expect(iconFrame).toContain('<img src="screenshots/icon-frame.png"');
+		expect(iconFrame).toContain('Diary/Regular');
+	});
+
+	it('zero-byte and corrupt screenshots render screenshot-failed with a reason, never a broken <img>', () => {
+		const outDir = join(dir, 'out');
+		const screenshotsDir = join(outDir, 'screenshots');
+		mkdirSync(screenshotsDir, { recursive: true });
+		writeFileSync(join(screenshotsDir, 'story.png'), Buffer.alloc(0));
+		writeFileSync(join(screenshotsDir, 'chips.png'), Buffer.from('not a png'));
+		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+		const story = screenshotSection(html, 'story');
+		expect(story).toContain('screenshot-failed');
+		expect(story).toContain('empty');
+		expect(story).not.toContain('<img');
+		const chips = screenshotSection(html, 'chips');
+		expect(chips).toContain('screenshot-failed');
+		expect(chips).toContain('not a valid PNG');
+		expect(chips).not.toContain('<img');
+	});
+
+	it('preview variant mismatch is stated, not apples-to-apples (synthetic variant + valid png)', () => {
+		const outDir = join(dir, 'out');
+		const screenshotsDir = join(outDir, 'screenshots');
+		mkdirSync(screenshotsDir, { recursive: true });
+		writeFileSync(join(screenshotsDir, 'story.png'), PNG_BYTES);
+		const meta = join(dir, 'synthetic-meta-screenshot.json');
+		writeFileSync(meta, JSON.stringify({
+			fileKey: 'AAAAAAAAAAAAAAAAAAAAAA',
+			nodeId: '200:101',
+			components: [{
+				nodeId: '200:101',
+				name: 'Story',
+				kind: 'COMPONENT',
+				nested: false,
+				screenshot: {
+					src: 'screenshots/story.png',
+					capturedAt: '2026-01-01T00:00:00Z',
+					scale: 1,
+					size: '240x120',
+					variant: 'Diary (full)',
+					mode: 'dark',
+					hiddenLayers: [],
+				},
+			}],
+		}));
+		const r = run(fixtureArgs(['--figma', meta]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+		const story = screenshotSection(html, 'story');
+		expect(story).toContain('differs from the previewed variant');
+		expect(story).toContain('not an apples-to-apples comparison');
+	});
+
+	it.skipIf(process.platform === 'win32')('unreadable screenshot file renders screenshot-unavailable — never a missing-file mislabel, never a path', () => {
+		const outDir = join(dir, 'out');
+		const screenshotsDir = join(outDir, 'screenshots');
+		mkdirSync(screenshotsDir, { recursive: true });
+		writeFileSync(join(screenshotsDir, 'story.png'), PNG_BYTES);
+		chmodSync(join(screenshotsDir, 'story.png'), 0o000);
+		try {
+			const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+			expect(r.code).toBe(0);
+			const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+			const story = screenshotSection(html, 'story');
+			// Some environments ignore chmod (root/CI) — only assert when EACCES actually fires.
+			if (!story.includes('<img')) {
+				expect(story).toContain('screenshot-unavailable');
+				expect(story).not.toContain('cannot read file');
+				expect(story).not.toContain('/Users/');
+			}
+		} finally {
+			chmodSync(join(screenshotsDir, 'story.png'), 0o644);
+		}
+	});
+
+	it('screenshot provenance is never rendered as match, and degraded run shows incomplete provenance', () => {
+		const r = run(fixtureArgs());
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		const story = screenshotSection(html, 'story');
+		expect(story).not.toContain('data:image/png;base64');
+		// no screenshots on disk — honest missing state, no fabricated provenance
+		expect(story).toContain('screenshot-missing');
+		expect(story).not.toContain('<img');
 	});
 });

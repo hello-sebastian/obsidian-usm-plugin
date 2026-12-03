@@ -41,6 +41,19 @@ export interface CatalogMetadataParameter {
 	readonly mode?: string | null;
 }
 
+/** One session-side screenshot record (E-4) — absent fields mean "not known", never invented. */
+export interface CatalogMetadataScreenshot {
+	/** Declared by the session — used only to surface disagreements with the resolved path, never for the <img> src. */
+	readonly src?: string | null;
+	readonly capturedAt?: string | null;
+	readonly scale?: number | string | null;
+	readonly size?: string | null;
+	readonly variant?: string | null;
+	readonly mode?: string | null;
+	readonly hiddenLayers?: readonly string[];
+	readonly relationshipToSync?: string | null;
+}
+
 export interface CatalogMetadataComponent {
 	readonly nodeId: string;
 	readonly name: string;
@@ -49,6 +62,8 @@ export interface CatalogMetadataComponent {
 	readonly devModeUrl?: string;
 	/** Optional — metadata without parameters renders the Figma side honestly as unknown. */
 	readonly parameters?: readonly CatalogMetadataParameter[];
+	/** Optional — absent → the screenshot region honestly marks provenance incomplete. */
+	readonly screenshot?: CatalogMetadataScreenshot | null;
 }
 
 export interface CatalogMetadata {
@@ -118,6 +133,8 @@ export interface CatalogEntry {
 	readonly comparison: readonly ParameterVerdict[] | null;
 	/** Unparsed rules collected during style extraction (T011) — listed honestly in the region; null until wired. */
 	readonly unparsed: readonly UnparsedRule[] | null;
+	/** Attached by the CLI after the screenshot stage; null until then. */
+	readonly screenshot: ScreenshotRef | null;
 }
 
 export interface CatalogHeader {
@@ -175,8 +192,7 @@ const VOCABULARY = [
 	'not-comparable',
 ] as const;
 
-const SKELETON_NOT_VERIFIED = [
-	'screenshot provenance (US4 — not wired — Phase 6)',
+export const SKELETON_NOT_VERIFIED = [
 	'sync-date / stale wiring (US5 — not wired — Phase 7)',
 	'no Figma fetch — metadata enters session-side only',
 ] as const;
@@ -245,6 +261,7 @@ function entryOf(c: ComponentEntry, order: number, metadata: CatalogMetadata | n
 		preview: null,
 		comparison: null,
 		unparsed: null,
+		screenshot: null,
 	};
 }
 
@@ -263,6 +280,7 @@ function metadataOnlyEntry(comp: CatalogMetadataComponent, order: number, metada
 		preview: null,
 		comparison: null,
 		unparsed: null,
+		screenshot: null,
 	};
 }
 
@@ -302,6 +320,177 @@ export function attachPreviews(
 		entries: page.entries.map((e) => {
 			const preview = previews.get(e.id);
 			return preview === undefined ? e : { ...e, preview };
+		}),
+	};
+}
+
+
+// ---- T014: screenshot region (US4) — pure state machine + rendering ----
+
+/** Internal capture state (E-8); displayed only after the CLI validates the referenced file. */
+export type ScreenshotState = 'available' | 'screenshot-unavailable' | 'screenshot-missing' | 'screenshot-failed' | 'not-applicable';
+
+/** The metadata-carried provenance for one screenshot (E-8) — every absent field stays unknown, never invented. */
+export interface ScreenshotProvenance {
+	readonly sourceFileKey: string;
+	readonly nodeId: string;
+	readonly variant: string | null;
+	readonly mode: string | null;
+	readonly scale: number | string | null;
+	readonly size: string | null;
+	readonly capturedAt: string | null;
+	readonly relationshipToSync: string | null;
+	readonly hiddenLayers: readonly string[];
+}
+
+/** One screenshot reference, attached to an entry by the CLI (E-8). */
+export interface ScreenshotRef {
+	/** Relative path `screenshots/<component-id>.png` — null when not applicable. Always component-id naming, never node-id. */
+	readonly src: string | null;
+	readonly state: ScreenshotState;
+	readonly reason: string | null;
+	readonly provenance: ScreenshotProvenance | null;
+	readonly notes: readonly string[];
+	/** Accessibility alt text — always present on the referenced image; never empty. */
+	readonly alt: string;
+}
+
+/** The CLI-derived file check for the referenced path — the fs boundary lives in sync/lib/io.ts. */
+export interface ScreenshotFileCheck {
+	readonly exists: boolean;
+	readonly sizeBytes: number;
+	readonly magicOk: boolean;
+	/** Set when the file exists but could not be read (EACCES/EPERM) — the reason is honest, not faked. */
+	readonly unreadableReason?: string;
+}
+
+/** Component-id → relative screenshot path; null when the id is not a safe filename. */
+export function derivedScreenshotPath(id: string): string | null {
+	if (typeof id !== 'string' || id.trim() === '') return null;
+	if (id.includes('/') || id.includes('\\') || id.includes('..') || id.includes('\0')) return null;
+	return `screenshots/${id}.png`;
+}
+
+function filenameUnsafeReason(id: string): string {
+	return `component id "${id}" is not a safe filename`;
+}
+
+/**
+ * Build the screenshot reference for one entry (US4). Pure: the CLI passes the
+ * fs-derived file check and the preview for the apples-to-apples variant/mode
+ * comparison. `metadata` may be null (degraded run) — provenance is then marked
+ * incomplete, never fabricated. Never evidence of `match`; never embedded base64.
+ */
+export function buildScreenshotRef(input: {
+	entry: CatalogEntry;
+	metadata: CatalogMetadata | null;
+	file: ScreenshotFileCheck;
+	preview: PreviewResult | null;
+	isMetadataOnly: boolean;
+}): ScreenshotRef {
+	const { entry, metadata, file, isMetadataOnly } = input;
+	const preview = input.preview ?? entry.preview ?? null;
+	const base: { src: string | null; state: ScreenshotState; reason: string | null; provenance: ScreenshotProvenance | null; notes: string[] } = {
+		src: null,
+		state: 'available',
+		reason: null,
+		provenance: null,
+		notes: [],
+	};
+
+	// Honest defaults: code-only and unmapped entries have no Figma counterpart.
+	if (entry.figmaNodeId === null || entry.figmaReference.source !== 'figma') {
+		return { ...base, state: 'not-applicable', reason: 'no Figma counterpart', alt: `Figma screenshot — ${entry.name}` };
+	}
+
+	// Metadata-only entries (no manifest counterpart) have no component-id to name the asset — never node-id.
+	if (isMetadataOnly) {
+		return { ...base, state: 'screenshot-unavailable', reason: 'no component-id available — screenshot reference cannot resolve (metadata-only entry)', alt: `Figma screenshot — ${entry.name}` };
+	}
+
+	const src = derivedScreenshotPath(entry.id);
+	if (src === null) {
+		return { ...base, state: 'screenshot-unavailable', reason: filenameUnsafeReason(entry.id), alt: `Figma screenshot — ${entry.name}` };
+	}
+
+	// Provenance from session metadata — every absent field stays unknown.
+	const comp = metadata?.components.find((c) => c.nodeId === entry.figmaNodeId) ?? null;
+	const sc = comp?.screenshot ?? null;
+	let provenance: ScreenshotProvenance | null = null;
+	const notes: string[] = [];
+	if (metadata === null) {
+		notes.push('provenance incomplete — no session-side metadata passed');
+	} else if (comp === null) {
+		notes.push(`provenance incomplete — component not present in session-side metadata (node ${entry.figmaNodeId})`);
+	} else if (sc === null || typeof sc !== 'object') {
+		notes.push('provenance incomplete — no screenshot block recorded for this component');
+	} else {
+		provenance = {
+			sourceFileKey: metadata.fileKey,
+			nodeId: entry.figmaNodeId,
+			variant: typeof sc.variant === 'string' && sc.variant.trim() !== '' ? sc.variant : null,
+			mode: typeof sc.mode === 'string' && sc.mode.trim() !== '' ? sc.mode : null,
+			scale: typeof sc.scale === 'number' && Number.isFinite(sc.scale) ? sc.scale : (typeof sc.scale === 'string' && sc.scale.trim() !== '' ? sc.scale : null),
+			size: typeof sc.size === 'string' && sc.size.trim() !== '' ? sc.size : null,
+			capturedAt: typeof sc.capturedAt === 'string' && sc.capturedAt.trim() !== '' ? sc.capturedAt : null,
+			relationshipToSync: typeof sc.relationshipToSync === 'string' && sc.relationshipToSync.trim() !== '' ? sc.relationshipToSync : null,
+			hiddenLayers: Array.isArray(sc.hiddenLayers) ? sc.hiddenLayers.filter((l) => typeof l === 'string') : [],
+		};
+		const missing = (['variant', 'mode', 'scale', 'size', 'capturedAt', 'relationshipToSync'] as const).filter((k) => provenance![k] === null);
+		if (missing.length > 0) notes.push(`provenance incomplete — missing: ${missing.join(', ')}`);
+		if (provenance.hiddenLayers.length > 0) notes.push(`hidden layers recorded: ${provenance.hiddenLayers.join(', ')} — never claims clean visual verification`);
+		if (typeof sc.src === 'string' && sc.src.trim() !== '' && sc.src.trim() !== src) {
+			notes.push(`session metadata src "${sc.src}" disagrees with resolved path "${src}" — resolved path shown`);
+		}
+	}
+
+	// State machine — never a broken image presented as a screenshot.
+	if (file.unreadableReason) {
+		return { src, state: 'screenshot-unavailable', reason: `screenshot file unreadable (${file.unreadableReason})`, provenance, notes, alt: `Figma screenshot — ${entry.name}` };
+	}
+	if (!file.exists) {
+		return { src, state: 'screenshot-missing', reason: `screenshot file not found: ${src}`, provenance, notes, alt: `Figma screenshot — ${entry.name}` };
+	}
+	if (file.sizeBytes === 0) {
+		return { src, state: 'screenshot-failed', reason: 'screenshot file is empty', provenance, notes, alt: `Figma screenshot — ${entry.name}` };
+	}
+	if (!file.magicOk) {
+		return { src, state: 'screenshot-failed', reason: 'screenshot file is not a valid PNG', provenance, notes, alt: `Figma screenshot — ${entry.name}` };
+	}
+
+	// File valid — apples-to-apples comparison vs the live preview when both sides carry a real value.
+	if (preview && preview.state === 'rendered' && provenance !== null) {
+		if (provenance.variant !== null && preview.context.variant && preview.context.variant !== provenance.variant) {
+			notes.push(`screenshot variant "${provenance.variant}" differs from the previewed variant "${preview.context.variant}" — not an apples-to-apples comparison`);
+		}
+		if (provenance.mode !== null && preview.context.theme !== 'unspecified' && provenance.mode !== preview.context.theme) {
+			notes.push(`screenshot mode "${provenance.mode}" differs from the previewed theme "${preview.context.theme}" — not an apples-to-apples comparison`);
+		}
+	}
+
+	// FR-040: a rendered artifact must be labeled stale — staleness is the US5
+	// boundary, so the entry honestly claims nothing: freshness unverified.
+	notes.push('staleness unverified — sync-date/stale wiring (US5) not wired; age is never derived from capturedAt');
+
+	const variantBit = provenance?.variant ? ` (${provenance.variant}${provenance.mode ? `, ${provenance.mode}` : ''})` : '';
+	const alt = `Figma screenshot — ${entry.name}${variantBit}`;
+	return { src, state: 'available', reason: null, provenance, notes, alt };
+}
+
+/**
+ * Attaches the pre-built screenshot refs (aligned by entry order) — index-keyed
+ * so a metadata-only entry whose id collides with a manifest component cannot
+ * clobber the canonical ref.
+ */
+export function attachScreenshots(
+	page: CatalogPage,
+	screenshots: ReadonlyArray<ScreenshotRef | null | undefined>,
+): CatalogPage {
+	return {
+		...page,
+		entries: page.entries.map((e, i) => {
+			const ref = screenshots[i];
+			return ref == null ? e : { ...e, screenshot: ref };
 		}),
 	};
 }
@@ -1383,14 +1572,58 @@ export function renderComparisonRegion(
 	return `<h3>parameter comparison</h3>\n<p class="comparison-summary" data-verdict="${escapeHtml(verdict)}">component verdict: ${escapeHtml(verdict)} <span class="summary-detail">(${escapeHtml(detail)})</span></p>\n<table class="comparison-table">\n<thead><tr><th>parameter</th><th>code</th><th>figma</th><th>verdict</th><th>note</th></tr></thead>\n<tbody>\n${rows}\n</tbody>\n</table>${unparsedBlock}`;
 }
 
+/**
+ * Render the screenshot region (US4). Available → a referenced <img> carrying
+ * provenance and an alt text, never embedded base64 and never evidence of
+ * `match`. Everything else → an explicit labeled state with the reason — never
+ * a broken <img> presented as a screenshot.
+ */
+export function renderScreenshotRegion(ref: ScreenshotRef | null): string {
+	const h3 = '<h3>screenshot</h3>';
+	if (ref === null) {
+		return `${h3}\n<div class="placeholder">screenshot: not wired</div>`;
+	}
+	const notes = (ref.notes ?? []).length > 0
+		? `\n<ul class="screenshot-notes">${(ref.notes ?? []).map((n) => `<li>${escapeHtml(n)}</li>`).join('\n')}</ul>`
+		: '';
+	if (ref.state === 'not-applicable') {
+		return `${h3}\n<div class="screenshot-fallback" data-state="not-applicable">\n<p>screenshot not applicable — ${escapeHtml(ref.reason ?? 'no Figma counterpart')}</p>\n</div>`;
+	}
+	if (ref.state === 'available' && ref.src !== null) {
+		const prov = ref.provenance;
+		const provenanceRows = prov !== null
+			? `<dl>
+<div><dt>source/file</dt><dd>Figma file <code>${escapeHtml(prov.sourceFileKey)}</code></dd></div>
+<div><dt>node</dt><dd>${escapeHtml(prov.nodeId)}</dd></div>
+<div><dt>variant</dt><dd>${escapeHtml(prov.variant ?? 'unknown')}</dd></div>
+<div><dt>mode</dt><dd>${escapeHtml(prov.mode ?? 'unknown')}</dd></div>
+<div><dt>capture scale</dt><dd>${escapeHtml(prov.scale === null ? 'unknown' : String(prov.scale))}</dd></div>
+<div><dt>capture size</dt><dd>${escapeHtml(prov.size ?? 'unknown')}</dd></div>
+<div><dt>captured-at</dt><dd>${escapeHtml(prov.capturedAt ?? 'unknown')}</dd></div>
+<div><dt>relationship to sync</dt><dd>${escapeHtml(prov.relationshipToSync ?? 'unknown')}</dd></div>
+<div><dt>hidden layers</dt><dd>${prov.hiddenLayers.length > 0 ? escapeHtml(prov.hiddenLayers.join(', ')) : 'none recorded — hidden-layer caveat unverified'}</dd></div>
+</dl>`
+			: '<p class="placeholder">provenance incomplete — no session-side metadata</p>';
+		return `${h3}
+<figure class="screenshot">
+<img src="${escapeHtml(ref.src)}" alt="${escapeHtml(ref.alt)}">
+<figcaption>${provenanceRows}</figcaption>
+</figure>${notes}`;
+	}
+	const reason = ref.reason ?? 'unknown reason';
+	return `${h3}
+<div class="screenshot-fallback" data-state="${escapeHtml(ref.state)}">
+<p><span class="cell-missing">${escapeHtml(ref.state)}</span> — ${escapeHtml(reason)}</p>
+</div>${notes}`;
+}
+
 function renderSection(entry: CatalogEntry): string {
 	const verdict = entry.comparison === null ? 'unknown' : componentVerdict(entry.comparison);
 	return `<section id="${escapeHtml(anchorFor(entry.id))}" data-anchor="${escapeHtml(anchorFor(entry.id))}" data-component-id="${escapeHtml(entry.id)}" data-status="${escapeHtml(entry.status)}" data-verdict="${escapeHtml(verdict)}">
 ${renderEntryHeader(entry)}
 ${renderPreviewRegion(entry.preview)}
 ${renderComparisonRegion(entry.comparison, entry.unparsed)}
-<h3>screenshot</h3>
-<div class="placeholder">screenshot: not wired (US4 — Phase 6)</div>
+${renderScreenshotRegion(entry.screenshot)}
 <h3>sync date + stale</h3>
 <div class="placeholder">sync date + stale: not wired (US5 — Phase 7)</div>
 <h3>warnings</h3>
