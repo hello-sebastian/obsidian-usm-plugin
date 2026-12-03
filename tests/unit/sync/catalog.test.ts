@@ -157,10 +157,8 @@ describe('buildCatalogPage — header + config', () => {
 		expect(page.header.generatedFrom.manifest).toBe('design-system.map.json');
 		expect(page.header.generatedFrom.state).toBe('sync-state.json');
 		expect(page.header.vocabulary.length).toBeGreaterThan(0);
-		// honest content — only what is genuinely not wired yet (Phase 7), never the
-		// preview/comparison/screenshot wirings that exist in this pipeline
+		// honest content — only what is genuinely not wired yet (preview/comparison/screenshot/sync are all wired)
 		expect(page.header.notVerified).toEqual([
-			'sync-date / stale wiring (US5 — not wired — Phase 7)',
 			'no Figma fetch — metadata enters session-side only',
 		]);
 	});

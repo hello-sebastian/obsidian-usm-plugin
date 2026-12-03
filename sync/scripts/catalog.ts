@@ -22,8 +22,9 @@ import { join, resolve } from 'node:path';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isErr } from '../domain/errors.ts';
-import { isIso8601, MANIFEST_VERSION, validateManifest, type Manifest } from '../domain/manifest.ts';
-import { attachComparison, attachPreviews, attachScreenshots, buildCatalogPage, buildScreenshotRef, compareParameters, derivedScreenshotPath, extractCodeStyles, renderPage, SKELETON_NOT_VERIFIED, type CatalogMetadata, type CatalogPage, type FigmaParameterInput, type ParameterVerdict, type PreviewResult, type PreviewVariant, type ScreenshotFileCheck, type ScreenshotRef } from '../domain/catalog.ts';
+import { hashManifest, isIso8601, MANIFEST_VERSION, validateManifest, type Manifest } from '../domain/manifest.ts';
+import { attachComparison, attachPreviews, attachScreenshots, attachSync, buildCatalogPage, buildScreenshotRef, buildSyncEntryView, compareParameters, derivedScreenshotPath, extractCodeStyles, renderPage, SKELETON_NOT_VERIFIED, type CatalogMetadata, type CatalogPage, type FigmaParameterInput, type ParameterVerdict, type PreviewResult, type PreviewVariant, type ScreenshotFileCheck, type ScreenshotRef, type SyncEntryView } from '../domain/catalog.ts';
+import { computeDrift, type DriftComponent, type FigmaComponent, type FigmaNested, type FigmaMetadata, type SyncState, type SyncStateComponent } from '../domain/drift.ts';
 import { emitJson, parseCliArgs } from '../lib/cli.ts';
 import { loadJsonFile, listFiles, readBinaryFile, readTextFile, resolveRepoRoot, resolveRepoPath, writeAtomic } from '../lib/io.ts';
 
@@ -36,15 +37,24 @@ function failInput(code: string, detail: string): number {
 	return 1;
 }
 
-function validateSyncState(raw: unknown): { ok: true } | { ok: false } {
-	if (typeof raw !== 'object' || raw === null) return { ok: false };
+function validateSyncState(raw: unknown): SyncState | null {
+	if (typeof raw !== 'object' || raw === null) return null;
 	const s = raw as Record<string, unknown>;
-	if (s.version !== '1') return { ok: false };
-	if (s.lastSyncRunId !== null && typeof s.lastSyncRunId !== 'string') return { ok: false };
-	if (s.lastSyncAt !== null && typeof s.lastSyncAt !== 'string') return { ok: false };
-	if (typeof s.manifestHash !== 'string') return { ok: false };
-	if (typeof s.components !== 'object' || s.components === null || Array.isArray(s.components)) return { ok: false };
-	return { ok: true };
+	if (s.version !== '1') return null;
+	if (s.lastSyncRunId !== null && typeof s.lastSyncRunId !== 'string') return null;
+	if (s.lastSyncAt !== null && typeof s.lastSyncAt !== 'string') return null;
+	if (typeof s.manifestHash !== 'string') return null;
+	if (typeof s.components !== 'object' || s.components === null || Array.isArray(s.components)) return null;
+	// Each per-component record: status is a string (any value, never corrected) and
+	// lastSyncedAt is a string or null — a wrong-typed record is untrustworthy input.
+	for (const [id, recRaw] of Object.entries(s.components as Record<string, unknown>)) {
+		if (typeof recRaw !== 'object' || recRaw === null || Array.isArray(recRaw)) return null;
+		const r = recRaw as Record<string, unknown>;
+		if (typeof r.status !== 'string') return null;
+		if (r.lastSyncedAt !== null && typeof r.lastSyncedAt !== 'string') return null;
+		void id;
+	}
+	return raw as SyncState;
 }
 
 function isNonEmptyString(v: unknown): v is string {
@@ -104,6 +114,16 @@ function validateMetadata(raw: unknown): CatalogMetadata | null {
 	const m = raw as Record<string, unknown>;
 	if (!isNonEmptyString(m.fileKey) || !isNonEmptyString(m.nodeId)) return null;
 	if (!Array.isArray(m.components)) return null;
+	if (m.duplicates !== undefined) {
+		if (!Array.isArray(m.duplicates)) return null;
+		for (const dupRaw of m.duplicates) {
+			if (typeof dupRaw !== 'object' || dupRaw === null || Array.isArray(dupRaw)) return null;
+			const d = dupRaw as Record<string, unknown>;
+			if (!isNonEmptyString(d.nodeId)) return null;
+			if (d.pairedWith !== undefined && d.pairedWith !== null && typeof d.pairedWith !== 'string') return null;
+			if (d.note !== undefined && d.note !== null && typeof d.note !== 'string') return null;
+		}
+	}
 	for (const compRaw of m.components) {
 		if (typeof compRaw !== 'object' || compRaw === null) return null;
 		const c = compRaw as Record<string, unknown>;
@@ -210,6 +230,107 @@ function attachComparisonStage(page: CatalogPage, stylesCss: string, metadata: C
 		byId.set(entry.id, { comparison, unparsed: extracted.unparsed });
 	}
 	return attachComparison(page, byId);
+}
+
+/** Honest pass-through of session-side metadata to the 004 drift shape — `nested`
+ *  records a boolean in our fixture (never an honest FigmaNested object), so it
+ *  degrades to null rather than a fabricated object. `kind` is never read by
+ *  drift; it is passed through for honesty, never invented. */
+function toFigmaMetadata(metadata: CatalogMetadata): FigmaMetadata {
+	const components: FigmaComponent[] = metadata.components.map((c) => ({
+		nodeId: c.nodeId,
+		name: c.name,
+		kind: typeof c.kind === 'string' && c.kind.trim().length > 0 ? c.kind : 'unknown',
+		nested: isPlainObject(c.nested) ? (c.nested as FigmaNested) : null,
+	}));
+	const duplicates = (metadata.duplicates ?? []).map((d) => ({
+		nodeId: d.nodeId,
+		...(d.pairedWith !== undefined ? { pairedWith: d.pairedWith } : {}),
+	}));
+	return {
+		fileKey: metadata.fileKey,
+		nodeId: metadata.nodeId,
+		components,
+		...(duplicates.length > 0 ? { duplicates } : {}),
+	};
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+	return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** Fixed runId + clock for the drift report — never embedded in the page, never random.
+ *  `now` is only used for the report's timestamp (never rendered), so a fixed
+ *  value keeps the report deterministic; it is NOT the generation timestamp. */
+const FIXED_RUN_ID = 'catalog-run';
+const FIXED_NOW = '2026-01-01T00:00:00.000Z';
+
+/**
+ * The sync stage (US5 / T016) — re-runs the 004 pure `computeDrift()` (never
+ * re-implemented) with session-side inputs when metadata was passed; otherwise
+ * the honest local fallback: `hashManifest(manifest) === syncState.manifestHash`
+ * (never computeDrift with empty metadata — that fabricates `missing-figma-node`).
+ * Drift-derived duplicates never merge with manifest `duplicates[]` — both
+ * surface as per-entry warnings.
+ */
+function attachSyncStage(
+	page: CatalogPage,
+	manifest: Manifest,
+	syncState: SyncState,
+	metadata: CatalogMetadata | null,
+	generatedAt: string,
+): CatalogPage {
+	const manifestById = new Map(manifest.components.map((c) => [c.id, c]));
+	const manifestDupNodeIds = new Set<string>();
+	for (const c of manifest.components) for (const d of c.duplicates ?? []) manifestDupNodeIds.add(d.nodeId);
+
+	let driftById = new Map<string, DriftComponent>();
+	let fresh = false;
+	const driftWarningsById = new Map<string, string[]>();
+	if (metadata !== null) {
+		const report = computeDrift(manifest, syncState, toFigmaMetadata(metadata), {
+			now: FIXED_NOW, // fixed clock — deterministic, never embedded in the page
+			runId: FIXED_RUN_ID, // injected fixed — never embedded in the page
+		});
+		fresh = report.fresh;
+		for (const dc of report.components) {
+			driftById.set(dc.id, dc);
+			const extras = dc.duplicates.filter((d) => !manifestDupNodeIds.has(d.nodeId));
+			if (extras.length > 0) {
+				driftWarningsById.set(dc.id, extras.map((d) => `duplicate-node-id: ${d.nodeId}${d.pairedWith !== undefined ? ` (paired with ${d.pairedWith})` : ''}`));
+			}
+		}
+	} else {
+		fresh = hashManifest(manifest) === syncState.manifestHash;
+	}
+
+	const views = page.entries.map((entry): SyncEntryView | null => {
+		const manifestComp = manifestById.get(entry.id) ?? null;
+		const stateRecord: SyncStateComponent | null = syncState.components[entry.id] ?? null;
+		const drift = driftById.get(entry.id) ?? null;
+		return buildSyncEntryView({
+			entry,
+			manifest: manifestComp,
+			stateRecord,
+			drift,
+			fresh,
+			referenceNow: generatedAt,
+			metadataPassed: metadata !== null,
+		});
+	});
+
+	const merged: CatalogPage = {
+		...page,
+		entries: page.entries.map((entry) => {
+			const extras = driftWarningsById.get(entry.id);
+			if (!extras) return entry;
+			const seen = new Set(entry.warnings);
+			const freshExtras = extras.filter((w) => !seen.has(w));
+			return freshExtras.length === 0 ? entry : { ...entry, warnings: [...entry.warnings, ...freshExtras] };
+		}),
+	};
+
+	return attachSync(merged, views);
 }
 
 function baseName(p: string): string {
@@ -377,8 +498,8 @@ async function main(): Promise<number> {
 	// state
 	const stateInput = loadJsonFile(statePath);
 	if (isErr(stateInput)) return failInput('missing-input', stateInput.error.detail);
-	const stateCheck = validateSyncState(stateInput.value);
-	if (!stateCheck.ok) return failInput('invalid-state', `invalid sync-state: ${values.state}`);
+	const syncState = validateSyncState(stateInput.value);
+	if (!syncState) return failInput('invalid-state', `invalid sync-state: ${values.state}`);
 
 	// preview-map
 	const mapInput = loadJsonFile(previewMapPath);
@@ -453,6 +574,7 @@ async function main(): Promise<number> {
 	}
 	finalPage = attachComparisonStage(finalPage, stylesResult.value, metadata, mapCheck.map);
 	finalPage = attachScreenshotsStage(finalPage, metadata, outDir, new Set(manifest.components.map((c) => c.id)));
+	finalPage = attachSyncStage(finalPage, manifest, syncState, metadata, generatedAt);
 	const html = renderPage(finalPage, stylesResult.value);
 
 	// write atomically — the temp file and rename happen inside the output directory

@@ -15,6 +15,7 @@
  * status — never merged, never silently reordered.
  */
 import type { ComponentEntry, Duplicate, Manifest, VariantCoverage } from './manifest.ts';
+import type { DriftComponent, SyncStateComponent } from './drift.ts';
 
 /** Stable anchor for an entry — never derived from the display name. */
 export function anchorFor(id: string): string {
@@ -66,10 +67,19 @@ export interface CatalogMetadataComponent {
 	readonly screenshot?: CatalogMetadataScreenshot | null;
 }
 
+/** Session-side duplicate record — passed to the 004 drift report verbatim (never re-derived). */
+export interface CatalogMetadataDuplicate {
+	readonly nodeId: string;
+	readonly pairedWith?: string;
+	readonly note?: string;
+}
+
 export interface CatalogMetadata {
 	readonly fileKey: string;
 	readonly nodeId: string;
 	readonly components: readonly CatalogMetadataComponent[];
+	/** Session-side duplicates — optional; absent → never invented. */
+	readonly duplicates?: readonly CatalogMetadataDuplicate[];
 }
 
 export type FigmaReferenceSource = 'figma' | 'missing-figma-node' | 'unmapped';
@@ -135,6 +145,8 @@ export interface CatalogEntry {
 	readonly unparsed: readonly UnparsedRule[] | null;
 	/** Attached by the CLI after the screenshot stage; null until then. */
 	readonly screenshot: ScreenshotRef | null;
+	/** Attached by the CLI after the sync stage; null until then. */
+	readonly sync: SyncEntryView | null;
 }
 
 export interface CatalogHeader {
@@ -193,7 +205,6 @@ const VOCABULARY = [
 ] as const;
 
 export const SKELETON_NOT_VERIFIED = [
-	'sync-date / stale wiring (US5 — not wired — Phase 7)',
 	'no Figma fetch — metadata enters session-side only',
 ] as const;
 
@@ -262,6 +273,7 @@ function entryOf(c: ComponentEntry, order: number, metadata: CatalogMetadata | n
 		comparison: null,
 		unparsed: null,
 		screenshot: null,
+		sync: null,
 	};
 }
 
@@ -281,6 +293,7 @@ function metadataOnlyEntry(comp: CatalogMetadataComponent, order: number, metada
 		comparison: null,
 		unparsed: null,
 		screenshot: null,
+		sync: null,
 	};
 }
 
@@ -469,8 +482,9 @@ export function buildScreenshotRef(input: {
 	}
 
 	// FR-040: a rendered artifact must be labeled stale — staleness is the US5
-	// boundary, so the entry honestly claims nothing: freshness unverified.
-	notes.push('staleness unverified — sync-date/stale wiring (US5) not wired; age is never derived from capturedAt');
+	// boundary, reported per-entry in the sync date + stale region; the screenshot
+	// itself never claims it, and age is never derived from capturedAt.
+	notes.push('staleness is shown per-entry in the sync date + stale region (drift-state-driven); age is never derived from capturedAt');
 
 	const variantBit = provenance?.variant ? ` (${provenance.variant}${provenance.mode ? `, ${provenance.mode}` : ''})` : '';
 	const alt = `Figma screenshot — ${entry.name}${variantBit}`;
@@ -491,6 +505,289 @@ export function attachScreenshots(
 		entries: page.entries.map((e, i) => {
 			const ref = screenshots[i];
 			return ref == null ? e : { ...e, screenshot: ref };
+		}),
+	};
+}
+
+// ---- T015: sync date/status region (US5) — pure state machine + rendering ----
+//
+// Date marker semantics (FR-045/046/049, R-12, SC-005): manifest lastSyncedAt is
+// authoritative (last successful sync — never the last attempt, never now, never
+// epoch 0); the sync-state per-component value surfaces only when the manifest
+// has none (disclosed, never merged); an unparsable/wrong-type raw value is
+// preserved and flagged, never corrected; future timestamps are flagged, never
+// corrected. Staleness is drift-state-driven only — a date is never the basis
+// for stale. generated-at (header) is kept separate from this region.
+
+export type SyncDateMarker = 'not-applicable' | 'never' | 'unknown' | 'invalid' | 'valid';
+export type SyncStatusMarker = 'not-applicable' | 'in-sync' | 'stale' | 'unmapped' | 'syncing' | 'partial' | 'failed' | 'unknown';
+
+export interface SyncDateView {
+	readonly marker: SyncDateMarker;
+	/** Normalized UTC ISO-8601 — null unless marker === 'valid'. */
+	readonly normalized: string | null;
+	/** Raw value from the record — retained even when invalid, never corrected. */
+	readonly original: string | null;
+	/** True when the parsed date is strictly after the reference clock. */
+	readonly future: boolean;
+}
+
+export interface SyncStatusView {
+	readonly marker: SyncStatusMarker;
+	/** The raw recorded status — preserved verbatim; never corrected. */
+	readonly original: string | null;
+}
+
+export interface SyncEntryView {
+	readonly date: SyncDateView;
+	readonly status: SyncStatusView;
+	/** True when the drift state says stale (fresh === false or out-of-date) — never timestamp-derived. */
+	readonly stale: boolean;
+	/** Per-side date disagreement — shown per entry, never merged, never silently resolved. */
+	readonly conflictNote: string | null;
+	/** Recorded reasons for this entry (manifest-hash-mismatch, missing-figma-node, …) — honest, never fabricated. */
+	readonly reasons: readonly string[];
+	/** Per-parameter sync provenance is never available in the data — honestly unknown. */
+	readonly perParameterProvenance: 'unknown';
+	/** Whether session-side Figma metadata was passed — echoed honestly. */
+	readonly metadataPassed: boolean;
+	/** Whether the entry has any per-component record (a manifest component or a sync-state record). */
+	readonly hasPerEntryRecord: boolean;
+}
+
+export interface SyncEntryInput {
+	readonly entry: CatalogEntry;
+	/** The manifest component (null for a metadata-only entry). */
+	readonly manifest: ComponentEntry | null;
+	/** The sync-state per-component record (null when absent). */
+	readonly stateRecord: SyncStateComponent | null;
+	/** The drift report's per-entry slice (null when metadata was absent — never invented). */
+	readonly drift: DriftComponent | null;
+	/** Page-level freshness — from the drift report or the honest local fallback (hashManifest === manifestHash). */
+	readonly fresh: boolean;
+	/** The reference clock for the future-flag check (the generation time) — never embedded in the page. */
+	readonly referenceNow: string;
+	readonly metadataPassed: boolean;
+}
+
+function mapRecordedStatus(recorded: string): SyncStatusMarker {
+	// 004 vocabulary verbatim (R-14); recorded syncing/partial/failed preserved;
+	// anything else is unknown with the raw value preserved.
+	if (recorded === 'in-sync') return 'in-sync';
+	if (recorded === 'out-of-date') return 'stale';
+	if (recorded === 'unmapped') return 'unmapped';
+	if (recorded === 'syncing' || recorded === 'partial' || recorded === 'failed') return recorded;
+	return 'unknown';
+}
+
+/** Strict ISO-8601-ish day existence check — JS silently rolls out-of-range days
+ *  over (e.g. 2025-02-29 parses as 2025-03-01), which would silently correct the
+ *  raw value; the honest rendering is invalid + raw preserved. */
+function isStrictIsoDate(raw: string): boolean {
+	const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw.trim());
+	if (!m) return false;
+	const year = Number(m[1]);
+	const month = Number(m[2]);
+	const day = Number(m[3]);
+	if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+	// days in the month (local-based construction is sufficient — year/month are fully recorded)
+	const daysIn = new Date(year, month, 0).getDate();
+	if (day > daysIn) return false;
+	return true;
+}
+
+const INVALID_RAW = (raw: unknown): string => {
+	if (raw === null || raw === undefined) return '';
+	if (typeof raw === 'string') return raw;
+	return String(raw);
+};
+
+export function buildSyncEntryView(input: SyncEntryInput): SyncEntryView {
+	const { entry, manifest, stateRecord, drift, fresh, referenceNow, metadataPassed } = input;
+	const reasons: string[] = [];
+
+	// --- status / stale (drift-state-driven only — never timestamp-derived) ---
+	let statusMarker: SyncStatusMarker;
+	let statusOriginal: string | null = null;
+	const notApplicable = entry.figmaNodeId === null;
+	if (notApplicable) {
+		statusMarker = 'not-applicable';
+		statusOriginal = null;
+	} else if (drift !== null) {
+		statusOriginal = drift.status;
+		if (drift.status === 'out-of-date' || fresh === false) {
+			statusMarker = 'stale';
+		} else {
+			statusMarker = mapRecordedStatus(drift.status);
+		}
+		for (const r of drift.reasons) reasons.push(r);
+	} else {
+		// Honest local fallback — sync-state only, never Figma-derived reasons.
+		const recorded = typeof stateRecord?.status === 'string' ? stateRecord.status : null;
+		if (!fresh) reasons.push('manifest-hash-mismatch');
+		if (!fresh) {
+			statusMarker = 'stale';
+			statusOriginal = recorded;
+		} else if (recorded === null) {
+			statusMarker = 'unknown';
+			statusOriginal = null;
+		} else {
+			statusMarker = mapRecordedStatus(recorded);
+			statusOriginal = recorded;
+		}
+	}
+	const stale = statusMarker === 'stale';
+
+	// --- date (manifest authoritative; state surfaces only when manifest absent — disclosed) ---
+	const manifestValue = manifest?.lastSyncedAt ?? null;
+	const stateValue = stateRecord?.lastSyncedAt ?? null;
+	const manifestDeclaredNever = manifest !== null && manifest.lastSyncedAt === null;
+	const stateDeclaredNever = stateRecord !== null && stateRecord.lastSyncedAt === null;
+	// A non-null manifest value is authoritative even when its type is wrong —
+	// wrong-typed raw values are preserved and flagged invalid, never corrected
+	// by falling back to the state record. An explicit null is authoritative too:
+	// the manifest records "never synced" and the state record's date is dis
+	// closed as a conflict, never silently surfaced as valid.
+	const chosen = manifestValue !== null && manifestValue !== undefined
+		? manifestValue
+		: (stateValue !== null && stateValue !== undefined ? stateValue : null);
+	const chosenFrom = (manifestValue !== null && manifestValue !== undefined) ? 'manifest' : (chosen !== null ? 'state' : null);
+
+	const stateValuePresent = typeof stateValue === 'string' && stateValue.trim() !== '';
+	let conflictNote: string | null = null;
+	if (manifest !== null && manifestDeclaredNever && stateValuePresent) {
+		// The manifest is authoritative (FR-046): explicit never + a state record
+		// with a date → never + the semantic disagreement disclosed, never merged.
+		conflictNote = `manifest records never-synced vs sync-state lastSyncedAt "${stateValue}" — manifest shown, never merged`;
+	} else if (manifest === null && stateValuePresent) {
+		conflictNote = 'no manifest record — sync-state lastSyncedAt shown, never merged';
+	} else if (chosenFrom === 'manifest' && stateValuePresent && stateValue !== manifestValue) {
+		conflictNote = `manifest lastSyncedAt "${manifestValue}" disagrees with sync-state lastSyncedAt "${stateValue}" — manifest shown; conflict shown, never merged`;
+	}
+
+	let marker: SyncDateMarker;
+	let normalized: string | null = null;
+	let original: string | null = null;
+	let future = false;
+	if (notApplicable) {
+		marker = 'not-applicable';
+	} else if (manifestDeclaredNever) {
+		// manifest records never-synced — never/epoch 0/now are all refused
+		marker = 'never';
+	} else if (chosen !== null) {
+		if (typeof chosen !== 'string' || chosen.trim() === '') {
+			marker = 'invalid';
+			original = INVALID_RAW(chosen);
+		} else if (!isStrictIsoDate(chosen)) {
+			marker = 'invalid';
+			original = chosen;
+		} else {
+			const d = new Date(chosen);
+			if (Number.isNaN(d.getTime())) {
+				marker = 'invalid';
+				original = chosen;
+			} else {
+				marker = 'valid';
+				normalized = d.toISOString();
+				original = chosen;
+				// future flagged, never corrected
+				future = d.getTime() > new Date(referenceNow).getTime();
+			}
+		}
+	} else if (stateDeclaredNever) {
+		marker = 'never';
+	} else {
+		marker = 'unknown';
+	}
+
+	return {
+		date: { marker, normalized, original, future },
+		status: { marker: statusMarker, original: statusOriginal },
+		stale,
+		conflictNote,
+		reasons,
+		perParameterProvenance: 'unknown',
+		metadataPassed,
+		hasPerEntryRecord: manifest !== null || stateRecord !== null,
+	};
+}
+
+/**
+ * Render the sync date/status region (US5). Never embeds runId or the
+ * generation timestamp — generated-at stays isolated in the header.
+ */
+export function renderSyncRegion(view: SyncEntryView | null): string {
+	const h3 = '<h3>sync date + stale</h3>';
+	if (view === null) {
+		return `${h3}
+<div class="placeholder">sync date + stale: not wired</div>`;
+	}
+	const d = view.date;
+	let dateCell: string;
+	switch (d.marker) {
+		case 'not-applicable':
+			dateCell = 'not-applicable — no Figma counterpart';
+			break;
+		case 'never':
+			dateCell = 'never — no successful sync recorded';
+			break;
+		case 'unknown':
+			dateCell = 'unknown — no sync record';
+			break;
+		case 'invalid':
+			dateCell = `invalid — raw ${escapeHtml(d.original ?? '')} preserved, never corrected`;
+			break;
+		case 'valid':
+			dateCell = `<time datetime="${escapeHtml(d.normalized ?? '')}">${escapeHtml(d.normalized ?? '')}</time><span class="original">original: ${escapeHtml(d.original ?? '')}</span>${d.future ? '<span class="future"> — future, never corrected</span>' : ''}`;
+			break;
+	}
+	const st = view.status;
+	let statusCell: string;
+	if (st.marker === 'not-applicable') {
+		statusCell = 'not-applicable — no Figma counterpart';
+	} else if (st.marker === 'unknown' && st.original !== null && st.original !== 'unknown') {
+		statusCell = `unknown — recorded "${escapeHtml(st.original)}", unrecognized, preserved verbatim`;
+	} else if (st.marker === 'stale') {
+		const reasonText = view.reasons.length > 0 ? ` — ${escapeHtml(view.reasons.join(', '))}` : '';
+		statusCell = `stale${reasonText}`;
+	} else {
+		statusCell = escapeHtml(st.marker);
+	}
+	const freshCell = view.stale
+		? `stale — ${escapeHtml(view.reasons.length > 0 ? view.reasons.join(', ') : 'recorded drift state disagrees with the manifest')}`
+		: view.status.marker === 'not-applicable'
+			? 'not-applicable — no Figma counterpart'
+			: !view.hasPerEntryRecord
+				? 'fresh — page-level hash match; no per-entry record'
+				: 'fresh — recorded state agrees with the manifest';
+	const conflict = view.conflictNote
+		? `\n<p class="sync-conflict">conflict: ${escapeHtml(view.conflictNote)}</p>`
+		: '';
+	const metaNote = view.metadataPassed
+		? ''
+		: '\n<p class="sync-note">metadata not passed — no Figma-derived values shown</p>';
+	return `${h3}
+<dl class="sync-section">
+<div><dt>sync date</dt><dd data-marker="${escapeHtml(d.marker)}">${dateCell}</dd></div>
+<div><dt>sync status</dt><dd data-status="${escapeHtml(st.marker)}">${statusCell}</dd></div>
+<div><dt>freshness</dt><dd>${freshCell}</dd></div>
+<div><dt>per-parameter provenance</dt><dd>unknown — per-parameter sync data never available, never invented</dd></div>
+</dl>${conflict}${metaNote}`;
+}
+
+/**
+ * Index-aligned attach — a metadata-only entry whose id collides with a
+ * manifest component cannot clobber the canonical sync view.
+ */
+export function attachSync(
+	page: CatalogPage,
+	views: ReadonlyArray<SyncEntryView | null | undefined>,
+): CatalogPage {
+	return {
+		...page,
+		entries: page.entries.map((e, i) => {
+			const view = views[i];
+			return view == null ? e : { ...e, sync: view };
 		}),
 	};
 }
@@ -1624,8 +1921,7 @@ ${renderEntryHeader(entry)}
 ${renderPreviewRegion(entry.preview)}
 ${renderComparisonRegion(entry.comparison, entry.unparsed)}
 ${renderScreenshotRegion(entry.screenshot)}
-<h3>sync date + stale</h3>
-<div class="placeholder">sync date + stale: not wired (US5 — Phase 7)</div>
+${renderSyncRegion(entry.sync)}
 <h3>warnings</h3>
 ${renderWarnings(entry.warnings)}
 </section>`;

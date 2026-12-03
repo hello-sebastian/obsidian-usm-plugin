@@ -59,6 +59,7 @@ function entry(overrides: Partial<CatalogEntry> = {}): CatalogEntry {
 		comparison: null,
 		unparsed: null,
 		screenshot: null,
+		sync: null,
 		...overrides,
 	};
 }
@@ -221,7 +222,7 @@ describe('buildScreenshotRef — absent component vs absent block', () => {
 		expect(ref.notes.some((n) => n.includes('no screenshot block recorded'))).toBe(false);
 	});
 
-	it('available state carries an honest staleness note (US5 not wired)', () => {
+	it('available state carries an honest staleness note (sync date + stale region owns it)', () => {
 		const ref = buildScreenshotRef({
 			entry: entry(),
 			metadata: metaWithScreenshot(),
@@ -229,7 +230,8 @@ describe('buildScreenshotRef — absent component vs absent block', () => {
 			preview: null,
 			isMetadataOnly: false,
 		});
-		expect(ref.notes.some((n) => n.includes('staleness unverified'))).toBe(true);
+		expect(ref.notes.some((n) => n.includes('sync date + stale region'))).toBe(true);
+		expect(ref.notes.some((n) => n.includes('age is never derived from capturedAt'))).toBe(true);
 	});
 });
 

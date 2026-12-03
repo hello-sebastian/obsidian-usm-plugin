@@ -10,6 +10,8 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { hashManifest } from '../../../sync/domain/manifest.ts';
+import type { Manifest } from '../../../sync/domain/manifest.ts';
 
 const REPO = process.cwd();
 const SCRIPT = join(REPO, 'sync/scripts/catalog.ts');
@@ -384,7 +386,8 @@ describe('catalog CLI — screenshot stage (T014)', () => {
 		const sectionHtml = html.slice(start, end === -1 ? html.length : end);
 		const shotStart = sectionHtml.indexOf('<h3>screenshot</h3>');
 		expect(shotStart).toBeGreaterThan(-1);
-		return sectionHtml.slice(shotStart);
+		const syncStart = sectionHtml.indexOf('<h3>sync date + stale</h3>', shotStart);
+		return sectionHtml.slice(shotStart, syncStart === -1 ? undefined : syncStart);
 	}
 
 	it('default fixture run: Figma-linked entries show an honest screenshot-missing state (never a broken <img>)', () => {
@@ -515,3 +518,193 @@ describe('catalog CLI — screenshot stage (T014)', () => {
 		expect(story).not.toContain('<img');
 	});
 });
+
+describe('catalog CLI — sync stage (US5 / T016)', () => {
+	function section(html: string, componentId: string): string {
+		const start = html.indexOf(`id="component-${componentId}"`);
+		expect(start).toBeGreaterThan(-1);
+		const end = html.indexOf('id="component-', start + 1);
+		return html.slice(start, end === -1 ? html.length : end);
+	}
+
+	it('default fixture run (metadata passed): sync region per entry, no not-wired placeholder, runId never embedded', () => {
+		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		expect(html).not.toContain('sync date + stale: not wired');
+		expect(html).not.toContain('run-20260101'); // state lastSyncRunId never embedded
+		expect(html).not.toContain('run-');
+		const story = section(html, 'story');
+		// manifest records never-synced (its lastSyncedAt is null) — authoritative over the
+		// sync-state date — the conflict is disclosed, never merged
+		expect(story).toContain('data-marker="never"');
+		expect(story).toContain('manifest records never-synced');
+		expect(story).toContain('2026-01-01T00:00:00.000Z');
+		expect(story).not.toContain('datetime=');
+		expect(story).not.toContain('metadata not passed');
+		const button = section(html, 'button');
+		expect(button).toContain('data-marker="never"');
+		expect(button).toContain('data-status="unknown"');
+	});
+
+	it('manifest duplicate (icon-frame) surfaces as a per-entry warning — never merged with drift duplicates', () => {
+		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		const iconFrame = section(html, 'icon-frame');
+		expect(iconFrame).toContain('duplicate-node-id: 25:2036');
+		expect(iconFrame).toContain('duplicate-node-id: 25:2040');
+	});
+
+	it('fresh fixture: no stale marker anywhere; freshness shows "fresh"; zero manifest-hash-mismatch reasons', () => {
+		const { manifestPath, statePath, metadataPath, previewMapPath } = syntheticFixture();
+		const r = run([
+			'--manifest', manifestPath, '--state', statePath, '--preview-map', previewMapPath,
+			'--figma', metadataPath, '--out', join(dir, 'out'),
+		]);
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		expect(html).not.toContain('data-status="stale"');
+		for (const id of ['fresh-a', 'fresh-b']) {
+			const sec = section(html, id);
+			expect(sec).not.toContain('manifest-hash-mismatch');
+			expect(sec).toContain('fresh — recorded state agrees with the manifest');
+			expect(sec).toContain('data-status="in-sync"');
+		}
+	});
+
+	it('stale fixture (hash mismatch): stale marker + manifest-hash-mismatch reason per entry', () => {
+		const { manifestPath, statePath, metadataPath, previewMapPath } = syntheticFixture({ stale: true });
+		const r = run([
+			'--manifest', manifestPath, '--state', statePath, '--preview-map', previewMapPath,
+			'--figma', metadataPath, '--out', join(dir, 'out'),
+		]);
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		for (const id of ['fresh-a', 'fresh-b']) {
+			const sec = section(html, id);
+			expect(sec).toContain('data-status="stale"');
+			expect(sec).toContain('manifest-hash-mismatch');
+		}
+	});
+
+	it('degraded run (metadata absent): fallback markers, never invented Figma status', () => {
+		const r = run(fixtureArgs());
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		// metadata not passed — no Figma-derived reasons or statuses claimed
+		const story = section(html, 'story');
+		expect(story).not.toContain('missing-figma-node');
+		expect(story).toContain('data-status="in-sync"'); // from sync-state, never invented from Figma
+		expect(story).toContain('metadata not passed');
+		expect(story).toContain('fresh — recorded state agrees with the manifest');
+		const button = section(html, 'button');
+		expect(button).toContain('data-status="unknown"');
+		expect(button).toContain('data-marker="never"');
+	});
+
+	it('degraded run + hash mismatch: stale marker + manifest-hash-mismatch reason', () => {
+		const staleState = join(dir, 'stale-state.json');
+		writeFileSync(staleState, JSON.stringify({
+			version: '1',
+			lastSyncRunId: 'run-20260101T000000-fixture',
+			lastSyncAt: '2026-01-01T00:00:00.000Z',
+			manifestHash: 'sha256:bogus-fixture-hash',
+			components: {
+				story: { status: 'in-sync', lastSyncedAt: '2026-01-01T00:00:00.000Z' },
+				button: { status: 'unknown', lastSyncedAt: null },
+			},
+		}));
+		const r = run([
+			'--manifest', FIXTURE_MANIFEST, '--state', staleState,
+			'--preview-map', PREVIEW_MAP, '--out', join(dir, 'out'),
+		]);
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		const story = section(html, 'story');
+		expect(story).toContain('data-status="stale"');
+		expect(story).toContain('manifest-hash-mismatch');
+	});
+
+	it('manifest duplicates AND drift-report duplicate-node-id reasons surface as per-entry warnings, never merged', () => {
+		const dupMeta = join(dir, 'dup-meta.json');
+		writeFileSync(dupMeta, JSON.stringify({
+			fileKey: 'AAAAAAAAAAAAAAAAAAAAAA',
+			nodeId: '200:101',
+			duplicates: [{ nodeId: '200:103', pairedWith: '200:105' }],
+			components: [
+				{ nodeId: '200:101', name: 'Story', kind: 'COMPONENT', nested: false },
+				{ nodeId: '200:103', name: 'Top instance', kind: 'COMPONENT', nested: false },
+			],
+		}));
+		const r = run(fixtureArgs(['--figma', dupMeta]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		// manifest duplicates on icon-frame remain (never merged with metadata duplicates)
+		const iconFrame = section(html, 'icon-frame');
+		expect(iconFrame).toContain('duplicate-node-id: 25:2036');
+		expect(iconFrame).toContain('duplicate-node-id: 25:2040');
+		// metadata-reported duplicate on top-instance (200:103) → per-entry warning
+		const topInstance = section(html, 'top-instance');
+		expect(topInstance).toContain('duplicate-node-id: 200:103');
+		// not merged into one warning — both the drift warning and the freshness/reason text stay honest
+		expect(topInstance).toContain('unknown');
+	});
+
+	it('sync status is shown separately from the date (fresh date does not imply in-sync)', () => {
+		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		// story: never-synced date (2026-01-01) + unknown status — never implied in-sync
+		const story = section(html, 'story');
+		expect(story).toContain('data-marker="never"');
+		expect(story).toContain('data-status="unknown"');
+		expect(story).not.toContain('data-status="in-sync"');
+	});
+});
+
+// Synthetic fresh/stale fixture for the T016 stale-rule tests — a fully-fresh
+// run has hash match, zero reasons, zero duplicates, in-sync manifest status.
+function syntheticFixture(opts: { stale?: boolean } = {}): { manifestPath: string; statePath: string; metadataPath: string; previewMapPath: string } {
+	const components = [
+		{ id: 'fresh-a', name: 'Fresh A', figmaNodeId: '200:201', codePaths: ['src/ui/story-card.ts'], variants: [], variantCoverage: 'none', syncStatus: 'in-sync', lastSyncedAt: '2026-01-01T00:00:00.000Z' },
+		{ id: 'fresh-b', name: 'Fresh B', figmaNodeId: '200:202', codePaths: ['src/ui/story-card.ts'], variants: [], variantCoverage: 'none', syncStatus: 'in-sync', lastSyncedAt: '2026-01-01T00:00:00.000Z' },
+	];
+	const manifest = { version: '1', updatedAt: '2026-01-01T00:00:00.000Z', components } as unknown as Manifest;
+	const manifestPath = join(dir, 'fresh-manifest.json');
+	writeFileSync(manifestPath, JSON.stringify(manifest, null, '\t'));
+	const manifestHash = opts.stale ? 'sha256:bogus-fixture-hash' : hashManifest(manifest);
+	const state = {
+		version: '1',
+		lastSyncRunId: 'run-20260101T000000-fixture',
+		lastSyncAt: '2026-01-01T00:00:00.000Z',
+		manifestHash,
+		components: {
+			'fresh-a': { status: 'in-sync', lastSyncedAt: '2026-01-01T00:00:00.000Z' },
+			'fresh-b': { status: 'in-sync', lastSyncedAt: '2026-01-01T00:00:00.000Z' },
+		},
+	};
+	const statePath = join(dir, 'fresh-state.json');
+	writeFileSync(statePath, JSON.stringify(state, null, '\t'));
+	const metadata = {
+		fileKey: 'AAAAAAAAAAAAAAAAAAAAAA',
+		nodeId: '200:201',
+		components: [
+			{ nodeId: '200:201', name: 'Fresh A', kind: 'COMPONENT', nested: false },
+			{ nodeId: '200:202', name: 'Fresh B', kind: 'COMPONENT', nested: false },
+		],
+	};
+	const metadataPath = join(dir, 'fresh-metadata.json');
+	writeFileSync(metadataPath, JSON.stringify(metadata, null, '\t'));
+	const previewMapPath = join(dir, 'fresh-preview-map.json');
+	writeFileSync(previewMapPath, JSON.stringify({
+		defaultInlineCap: 4,
+		fallbackReason: 'no renderable target for this component',
+		components: {
+			'fresh-a': { fallbackReason: 'not rendered' },
+			'fresh-b': { fallbackReason: 'not rendered' },
+		},
+	}, null, '\t'));
+	return { manifestPath, statePath, metadataPath, previewMapPath };
+}
+
