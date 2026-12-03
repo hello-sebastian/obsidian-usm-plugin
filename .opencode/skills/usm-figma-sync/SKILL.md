@@ -1,6 +1,6 @@
 ---
 name: "usm-figma-sync"
-description: "Repo-side Figma/Code component sync for the USM plugin — reads the manifest + state, reports drift, drives a user-confirmed sync flow (plan → confirm → apply → audit) via deterministic scripts and the Figma Desktop bridge. The single developer trigger for the 004-figma-component-sync layer."
+description: "Repo-side Figma/Code component sync for the USM plugin — reads the manifest + state, reports drift, drives a user-confirmed sync flow (plan → confirm → apply → audit) via deterministic scripts and the Figma Desktop bridge, then regenerates the design-system catalog as the final content step. The single developer trigger for the 004-figma-component-sync layer."
 ---
 
 # USM Figma Sync
@@ -109,8 +109,22 @@ by file — never as inline JSON — and **always** via `.cache/figma-sync-<ts>.
    plus any session-side outcome (file/diff/`op` kind))
    and append it: `node sync/scripts/apply.ts --audit-only --record <record.json>`.
    **Every run ends with this step** — confirmed, rejected, or pending.
-8. **Report** — show the final outcome in the chat session: what applied, what refused
-   (with reasons), what's pending user decision, the audit file location. Never a verbal
+8. **Generate catalog** — on every full run (confirmed, rejected, or pending), after the
+   audit step and before the final report, from the repo root:
+   `node sync/scripts/catalog.ts --manifest design-system.map.json --state sync-state.json --figma <session-metadata.json> --out docs/design-system-catalog`
+   (the metadata travels as a temp file — the skill's `.cache/figma-sync-<ts>.json` pattern —
+   and every temp file is deleted after the run, or on failure, whether or not the run succeeded).
+   The page is the committed, one-page dev artifact at `docs/design-system-catalog/index.html` —
+   the skill/generator produce it, never commit it; the developer commits it.
+   - Screenshots are refreshed at metadata-capture time (skill-side, via the Figma bridge
+     export/screenshot tool when Figma-side data is refreshed — naming `<component-id>.png`, the same
+     `<component-id>.png` the generator reads), saved to `docs/design-system-catalog/screenshots/`.
+     The generator never writes them.
+   - Never a sync trigger, never an apply trigger: this step invokes only `catalog.ts` — no
+     `report.ts`/`plan.ts`/`apply.ts` call, no `npm run` entry, no plugin import.
+9. **Report** — show the final outcome in the chat session: what applied, what refused
+   (with reasons), what's pending user decision, the audit file location, and the catalog
+   page path (link it — it is the committed page; the developer commits it). Never a verbal
    "all done" without the record.
 
 ## Figma-side rules (L1 — session discipline, not code enforcement)
@@ -167,6 +181,7 @@ Always finalize the run with `--audit-only` (step 7) — confirmed, rejected, or
 - `plan.ts`: 0 pass · 1 safety-refused (nothing applies) · 2 missing/malformed input · 3 unexpected
 - `apply.ts`: 0 applied · 1 refusal/failure (nothing half-applies) · 2 missing/malformed input · 3 unexpected
 - `validate.ts`: 0 ok · 1 validation failure
+- `catalog.ts`: 0 ok · 1 invalid input · 2 write failure · 3 unexpected
 
 ## Never do
 
