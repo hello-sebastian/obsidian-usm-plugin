@@ -13,6 +13,7 @@ import {
 	attachPreviews,
 	buildCatalogPage,
 	escapeHtml,
+	extractCodeStyles,
 	type CatalogPage,
 	type PreviewResult,
 } from '../../../sync/domain/catalog.ts';
@@ -156,7 +157,22 @@ describe('buildCatalogPage — header + config', () => {
 		expect(page.header.generatedFrom.manifest).toBe('design-system.map.json');
 		expect(page.header.generatedFrom.state).toBe('sync-state.json');
 		expect(page.header.vocabulary.length).toBeGreaterThan(0);
-		expect(page.header.notVerified.length).toBeGreaterThan(0);
+		// honest content — only what is genuinely not wired yet (Phases 6/7), never the
+		// preview/comparison wirings that exist in this pipeline
+		expect(page.header.notVerified).toEqual([
+			'screenshot provenance (US4 — not wired — Phase 6)',
+			'sync-date / stale wiring (US5 — not wired — Phase 7)',
+			'no Figma fetch — metadata enters session-side only',
+		]);
+	});
+
+	it('notVerified comes through buildCatalogPage when the caller passes it explicitly', () => {
+		const page = buildCatalogPage({
+			manifest: manifest([entry()]),
+			generatedAt: FIXED_NOW,
+			notVerified: ['only this'],
+		});
+		expect(page.header.notVerified).toEqual(['only this']);
 	});
 });
 
@@ -416,5 +432,104 @@ describe('renderPage — preview region (T009)', () => {
 	it('hiddenVariantCount: 0 renders no +N more marker', () => {
 		const html = renderPage(pageWithPreview(renderedPreview({ hiddenVariantCount: 0 })), STYLES);
 		expect(html).not.toContain(' more<');
+	});
+});
+
+// ---- T011: code-side style extraction (US3) — real declarations with provenance ----
+describe('extractCodeStyles (T011)', () => {
+	const CSS = [
+		':root {',
+		'	--test-blue: #2b6cb0;',
+		'}',
+		'',
+		'.usm-card {',
+		'	background-color: #2b6cb0;',
+		'	color: var(--test-blue);',
+		'	padding: 8px 12px;',
+		'	font-size: 14px;',
+		'}',
+		'',
+		'.usm-unrelated {',
+		'	color: red;',
+		'}',
+	].join('\n');
+
+	it('captures hex/token/shorthand/longhand declarations for the component class', () => {
+		const out = extractCodeStyles(CSS, ['usm-card']);
+		const byProperty = new Map(out.declarations.map((d) => [d.property, d]));
+		expect(byProperty.get('background-color')?.value).toBe('#2b6cb0'); // hex literal
+		expect(byProperty.get('color')?.value).toBe('var(--test-blue)'); // token reference
+		expect(byProperty.get('padding')?.value).toBe('8px 12px'); // shorthand
+		expect(byProperty.get('font-size')?.value).toBe('14px'); // longhand
+		// only the component class is matched — .usm-unrelated never appears
+		expect(out.declarations.some((d) => d.selector.includes('usm-unrelated'))).toBe(false);
+		// provenance: original selector + 1-based line number
+		expect(byProperty.get('background-color')?.selector).toBe('.usm-card');
+		expect(byProperty.get('background-color')?.line).toBe(6);
+	});
+
+	it('resolves var(--…) via stylesheet custom-prop definitions → { token, resolvedValue }', () => {
+		const out = extractCodeStyles(CSS, ['usm-card']);
+		const color = out.declarations.find((d) => d.property === 'color');
+		expect(color?.token).toBe('--test-blue');
+		expect(color?.resolvedValue).toBe('#2b6cb0');
+		// plain declarations carry no token and no resolved value
+		const hex = out.declarations.find((d) => d.property === 'background-color');
+		expect(hex?.token).toBeNull();
+		expect(hex?.resolvedValue).toBeNull();
+	});
+
+	it('broken/cyclic tokens → resolvedValue null (never match), token shown literally', () => {
+		const css = [
+			':root {',
+			'	--a: var(--b);',
+			'	--b: var(--a);',
+			'	--missing: var(--nope);',
+			'}',
+			'.usm-card {',
+			'	color: var(--a);',
+			'	padding: var(--missing);',
+			'}',
+		].join('\n');
+		const out = extractCodeStyles(css, ['usm-card']);
+		const color = out.declarations.find((d) => d.property === 'color');
+		expect(color?.token).toBe('--a');
+		expect(color?.resolvedValue).toBeNull(); // cyclic — unknown
+		const padding = out.declarations.find((d) => d.property === 'padding');
+		expect(padding?.token).toBe('--missing');
+		expect(padding?.resolvedValue).toBeNull(); // missing token — unknown
+	});
+
+	it('@media blocks are never parsed as declarations — listed as unparsed rules', () => {
+		const css = [
+			'.usm-card {',
+			'	color: red;',
+			'}',
+			'@media (max-width: 480px) {',
+			'	.usm-card {',
+			'		color: blue;',
+			'	}',
+			'}',
+		].join('\n');
+		const out = extractCodeStyles(css, ['usm-card']);
+		// the top-level .usm-card rule is captured …
+		expect(out.declarations.some((d) => d.property === 'color' && d.value === 'red')).toBe(true);
+		// … the @media block is NOT parsed into declarations — it is listed honestly
+		expect(out.declarations.some((d) => d.value === 'blue')).toBe(false);
+		expect(out.unparsed.length).toBeGreaterThan(0);
+		expect(out.unparsed[0]?.header).toContain('@media');
+		expect(out.unparsed[0]?.line).toBe(4);
+	});
+
+	it('unparsed rule with an unparseable body segment is listed, never dropped', () => {
+		const css = [
+			'.usm-card {',
+			'	color: red;',
+			'	broken-declaration-without-colon',
+			'}',
+		].join('\n');
+		const out = extractCodeStyles(css, ['usm-card']);
+		expect(out.declarations.some((d) => d.property === 'color')).toBe(true);
+		expect(out.unparsed.some((u) => u.header.includes('.usm-card'))).toBe(true);
 	});
 });

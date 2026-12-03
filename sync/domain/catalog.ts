@@ -31,12 +31,24 @@ export function escapeHtml(s: string): string {
 		.replace(/'/g, '&#39;');
 }
 
+/** One session-side Figma parameter (E-4) — absent fields mean "not known", never invented. */
+export interface CatalogMetadataParameter {
+	readonly name: string;
+	readonly value?: string | null;
+	readonly token?: string | null;
+	readonly resolvedValue?: string | null;
+	readonly provenance?: string | null;
+	readonly mode?: string | null;
+}
+
 export interface CatalogMetadataComponent {
 	readonly nodeId: string;
 	readonly name: string;
 	readonly kind?: string;
 	readonly nested?: unknown;
 	readonly devModeUrl?: string;
+	/** Optional — metadata without parameters renders the Figma side honestly as unknown. */
+	readonly parameters?: readonly CatalogMetadataParameter[];
 }
 
 export interface CatalogMetadata {
@@ -102,6 +114,10 @@ export interface CatalogEntry {
 	readonly order: number;
 	/** Attached by the CLI after rendering; null until then. */
 	readonly preview: PreviewResult | null;
+	/** Attached by the CLI after comparison; null until then. */
+	readonly comparison: readonly ParameterVerdict[] | null;
+	/** Unparsed rules collected during style extraction (T011) — listed honestly in the region; null until wired. */
+	readonly unparsed: readonly UnparsedRule[] | null;
 }
 
 export interface CatalogHeader {
@@ -160,10 +176,8 @@ const VOCABULARY = [
 ] as const;
 
 const SKELETON_NOT_VERIFIED = [
-	'live preview (US2 — not wired in this phase)',
-	'parameter-by-parameter comparison (US3 — not wired in this phase)',
-	'screenshot provenance (US4 — not wired in this phase)',
-	'sync-date / stale wiring (US5 — not wired in this phase)',
+	'screenshot provenance (US4 — not wired — Phase 6)',
+	'sync-date / stale wiring (US5 — not wired — Phase 7)',
 	'no Figma fetch — metadata enters session-side only',
 ] as const;
 
@@ -229,6 +243,8 @@ function entryOf(c: ComponentEntry, order: number, metadata: CatalogMetadata | n
 		warnings: entryWarnings(c),
 		order,
 		preview: null,
+		comparison: null,
+		unparsed: null,
 	};
 }
 
@@ -245,6 +261,8 @@ function metadataOnlyEntry(comp: CatalogMetadataComponent, order: number, metada
 		warnings: entryWarnings(null),
 		order,
 		preview: null,
+		comparison: null,
+		unparsed: null,
 	};
 }
 
@@ -257,6 +275,24 @@ function metadataOnlyEntry(comp: CatalogMetadataComponent, order: number, metada
  * Entries without a matching preview key keep their null preview (the skeleton
  * state); the CLI never silently drops a rendered preview.
  */
+export interface ComparisonPayload {
+	readonly comparison: readonly ParameterVerdict[];
+	readonly unparsed: readonly UnparsedRule[];
+}
+
+export function attachComparison(
+	page: CatalogPage,
+	comparisons: ReadonlyMap<string, ComparisonPayload>,
+): CatalogPage {
+	return {
+		...page,
+		entries: page.entries.map((e) => {
+			const payload = comparisons.get(e.id);
+			return payload === undefined ? e : { ...e, comparison: payload.comparison, unparsed: payload.unparsed };
+		}),
+	};
+}
+
 export function attachPreviews(
 	page: CatalogPage,
 	previews: ReadonlyMap<string, PreviewResult>,
@@ -268,6 +304,857 @@ export function attachPreviews(
 			return preview === undefined ? e : { ...e, preview };
 		}),
 	};
+}
+
+
+// ---- T011: code-side style extraction (light-weight, regex-based — the same
+// approach the 004 token guard uses in sync/domain/tokens.ts) ----
+
+/** One declaration site for a property, with provenance. Never cascade-resolved. */
+export interface CodeDeclaration {
+	readonly property: string;
+	readonly value: string;
+	readonly selector: string;
+	readonly line: number;
+	/** var(--…) name(s) referenced in the value (joined with ", ") — null when plain. */
+	readonly token: string | null;
+	/** Fully-resolved value via the stylesheet's custom-prop definitions — null when the token is missing/cyclic/unresolvable. */
+	readonly resolvedValue: string | null;
+}
+
+/** A rule that could not be cleanly parsed — never dropped, always shown. */
+export interface UnparsedRule {
+	readonly header: string;
+	readonly line: number;
+}
+
+export interface ExtractedStyles {
+	readonly declarations: readonly CodeDeclaration[];
+	readonly unparsed: readonly UnparsedRule[];
+}
+
+const DECLARATION_SPLIT_RE = /;/;
+const VAR_REF_RE = /var\(\s*(--[\w-]+)\s*(?:,\s*([^)]*))?\)/g;
+const CUSTOM_PROP_DEF_RE = /(--[\w-]+)\s*:\s*([^;{}]+)/g;
+
+function stripCssComments(css: string): string {
+	// Replace comment chars with spaces, preserving newlines for line numbers
+	return css.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
+}
+
+function lineOf(text: string, index: number): number {
+	let line = 1;
+	for (let i = 0; i < index && i < text.length; i++) if (text[i] === '\n') line++;
+	return line;
+}
+
+function escapeRegExp(s: string): string {
+	return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Split a concatenated string by the first colon only. */
+function splitPropertyOnColon(text: string): [string, string] | null {
+	const idx = text.indexOf(':');
+	if (idx === -1) return null;
+	return [text.slice(0, idx).trim(), text.slice(idx + 1).trim()];
+}
+
+interface TopLevelRule {
+	header: string;
+	body: string;
+	/** index of the rule's opening brace (for provenance) */
+	openBrace: number;
+}
+
+/**
+ * Depth-tracking split of the stylesheet into top-level rules. Nested braces
+ * (e.g. an @media block containing rules) are treated as ONE block whose
+ * header starts with "@" — the honest "unparsed" case, never a guess.
+ */
+function topLevelRules(stripped: string): TopLevelRule[] {
+	const rules: TopLevelRule[] = [];
+	const n = stripped.length;
+	let i = 0;
+	while (i < n) {
+		const open = stripped.indexOf('{', i);
+		if (open === -1) break;
+		const closing = stripped.lastIndexOf('}', open - 1);
+		const header = stripped.slice(Math.max(0, closing + 1), open).replace(/\s+/g, ' ').trim();
+		let depth = 1;
+		let j = open + 1;
+		while (j < n && depth > 0) {
+			if (stripped[j] === '{') depth++;
+			else if (stripped[j] === '}') depth--;
+			j++;
+		}
+		if (depth > 0) {
+			// Unbalanced braces — the rest of the stylesheet is unparsed.
+			rules.push({ header: `(unbalanced block starting here)`, body: stripped.slice(open + 1), openBrace: open });
+			break;
+		}
+		rules.push({ header, body: stripped.slice(open + 1, j - 1), openBrace: open });
+		i = j;
+	}
+	return rules;
+}
+
+/** All custom-prop definitions in the stylesheet (last-wins). */
+function customPropDefs(stripped: string): Map<string, string> {
+	const defs = new Map<string, string>();
+	for (const m of stripped.matchAll(CUSTOM_PROP_DEF_RE)) {
+		defs.set(m[1]!, m[2]!.trim());
+	}
+	return defs;
+}
+
+/**
+ * Resolve all var(--…) references against the stylesheet's custom-prop
+ * definitions, recursively with a cycle guard. Returns null when a reference
+ * cannot be resolved (missing token or cycle) — unknown, never a forced match.
+ */
+function resolveVars(value: string, defs: Map<string, string>, seen: Set<string>): string | null {
+	const matches = [...value.matchAll(VAR_REF_RE)];
+	if (matches.length === 0) return value;
+	let out = value;
+	for (const m of matches) {
+		const name = m[1]!;
+		const fallback = m[2] !== undefined ? m[2].trim() : undefined;
+		if (seen.has(name)) return null; // cycle — broken token
+		const def = defs.get(name);
+		if (def === undefined) {
+			if (fallback !== undefined) {
+				const inner = resolveVars(fallback, defs, new Set(seen).add(name));
+				if (inner === null) return null;
+				out = out.replace(m[0], inner);
+			} else {
+				return null; // missing token, no fallback — unknown
+			}
+			continue;
+		}
+		const inner = resolveVars(def, defs, new Set(seen).add(name));
+		if (inner === null) return null;
+		out = out.replace(m[0], inner);
+	}
+	return out;
+}
+
+/**
+ * Extract the declarations of the component's matching selectors from a
+ * stylesheet, grouped with provenance. Pure — never reads files, never fetches.
+ *
+ * Only simple top-level rules are parsed; anything else (e.g. `@media`
+ * blocks, malformed bodies) is listed in the honest "unparsed" list — never
+ * dropped, never fabricated. Cascade/inherited/computed values are NOT shown
+ * — only source declarations.
+ */
+export function extractCodeStyles(css: string, classNames: readonly string[]): ExtractedStyles {
+	const classes = classNames.filter((c) => typeof c === 'string' && c.length > 0);
+	const stripped = stripCssComments(css);
+	const defs = customPropDefs(stripped);
+	const declarations: CodeDeclaration[] = [];
+	const unparsed: UnparsedRule[] = [];
+
+	if (classes.length === 0) {
+		return { declarations, unparsed };
+	}
+
+	const classMatchers = classes.map((c) => new RegExp(`\\.${escapeRegExp(c)}(?![\\w-])`, 'g'));
+	const matchesAny = (headerOrBody: string): boolean => classMatchers.some((r) => { r.lastIndex = 0; return r.test(headerOrBody); });
+
+	for (const rule of topLevelRules(stripped)) {
+		if (!matchesAny(rule.header) && !matchesAny(rule.header + rule.body)) continue;
+
+		// A rule whose header is an at-keyword (or starts with one) is never
+		// parsed in-place — list it honestly. Match on the whole block: the
+		// component class may live inside the nested body (e.g. under @media).
+		const headerStart = rule.header.trim().charAt(0);
+		if (headerStart === '@') {
+			unparsed.push({ header: rule.header, line: lineOf(stripped, rule.openBrace) });
+			continue;
+		}
+
+		const segments = rule.header.split(',').map((s) => s.trim()).filter((s) => s.length > 0);
+		const matchedSegments = segments.filter((s) => matchesAny(s));
+		if (matchedSegments.length === 0) continue;
+		for (const segment of matchedSegments) {
+			const bodyOffset = rule.openBrace + 1;
+			let cursor = 0;
+			for (const raw of rule.body.split(DECLARATION_SPLIT_RE)) {
+				const firstNonSpace = raw.search(/\S/);
+				const declLine = firstNonSpace === -1
+					? lineOf(stripped, bodyOffset + cursor)
+					: lineOf(stripped, bodyOffset + cursor + firstNonSpace);
+				cursor += raw.length + 1;
+				const decl = splitPropertyOnColon(raw);
+				if (decl === null) {
+					const fragment = raw.trim();
+					if (fragment.length > 0) {
+						unparsed.push({ header: `${segment}: unparseable declaration (${fragment.slice(0, 80)})`, line: declLine });
+					}
+					continue;
+				}
+				const [property, value] = decl;
+				if (property.length === 0 || value.length === 0) {
+					unparsed.push({ header: `${segment}: empty declaration`, line: declLine });
+					continue;
+				}
+				const tokenNames = [...new Set([...value.matchAll(VAR_REF_RE)].map((m) => m[1]!))];
+				const resolved = tokenNames.length > 0 ? resolveVars(value, defs, new Set()) : null;
+				declarations.push({
+					property,
+					value,
+					selector: segment,
+					line: declLine,
+					token: tokenNames.length > 0 ? tokenNames.join(', ') : null,
+					resolvedValue: resolved,
+				});
+			}
+		}
+	}
+	return { declarations, unparsed };
+}
+
+
+
+// ---- T012: parameter comparison engine (R-7) ----
+//
+// Pure: metadata + declarations are inputs; preview/screenshot output is never
+// an input (FR-022/FR-041 — preview is never evidence of match).
+//
+// Verdict vocabulary (E-7, exhaustive): match | mismatch | unknown |
+// not-applicable | missing-in-code | missing-in-figma | not-comparable.
+// Only the documented normalization rules below can produce `match`:
+// whitespace/case collapse for both-sides-CSS values; hex short↔long only
+// when exactly convertible; `transparent` ↔ `rgba(0,0,0,0)`; currentColor
+// literal (never equated to a value); `0` ↔ `0px` only; `0%` is not `0`; no
+// other unit conversion; no forced rounding; NaN/±Infinity never match;
+// negative zero shown as-is, never equated with positive 0; `0.0` is not `0`;
+// lists order-sensitive except shadow/effect lists (declared
+// order-insensitive), whose layers are compared as multisets; font fallback
+// chains are sensitive; inherited/unset keywords shown literally; and absence/
+// empty/not-set are distinct. Everything not in this table yields mismatch or
+// unknown, never a forced match.
+
+export type ParameterVerdictKind =
+	| 'match'
+	| 'mismatch'
+	| 'unknown'
+	| 'not-applicable'
+	| 'missing-in-code'
+	| 'missing-in-figma'
+	| 'not-comparable';
+
+/** Session-side Figma parameter (E-4) — absent fields mean "not known", never invented. */
+export interface FigmaParameterInput {
+	readonly name: string;
+	readonly value?: string | null;
+	readonly token?: string | null;
+	readonly resolvedValue?: string | null;
+	readonly provenance?: string | null;
+	readonly mode?: string | null;
+}
+
+export interface ParameterVerdict {
+	readonly name: string;
+	readonly codeValue: string | null;
+	readonly codeToken: string | null;
+	readonly codeResolvedValue: string | null;
+	readonly codeSource: string | null;
+	readonly figmaValue: string | null;
+	readonly figmaToken: string | null;
+	readonly figmaResolvedValue: string | null;
+	readonly figmaProvenance: string | null;
+	readonly verdict: ParameterVerdictKind;
+	readonly provenanceNote: string | null;
+}
+
+interface CodeParam {
+	readonly property: string;
+	readonly value: string;
+	readonly selector: string;
+	readonly line: number;
+	readonly token: string | null;
+	readonly resolvedValue: string | null;
+	/** Other selectors that set the same property — noted, never merged. */
+	readonly alsoSetIn: readonly string[];
+}
+
+const ORDER_INSENSITIVE_PROPERTIES = new Set(['box-shadow', 'text-shadow']);
+
+function isPseudoSelector(selector: string): boolean {
+	// A selector with a pseudo-class/element (`:hover`, `::before`) is not the default-context declaration.
+	return selector.includes(':');
+}
+
+function groupCodeDeclarations(declarations: readonly CodeDeclaration[]): Map<string, CodeParam> {
+	const groups = new Map<string, CodeDeclaration[]>();
+	for (const d of declarations) {
+		const key = d.property.toLowerCase();
+		const group = groups.get(key) ?? [];
+		group.push(d);
+		groups.set(key, group);
+	}
+	const out = new Map<string, CodeParam>();
+	for (const [property, group] of groups) {
+		// Cascade: same-specificity base rules — last declaration wins (CSS cascade),
+		// never the first. Pseudo-class rules (:hover etc.) are never the chosen value.
+		const base = group.filter((d) => !isPseudoSelector(d.selector));
+		const chosen = base.length > 0 ? base[base.length - 1]! : group[group.length - 1]!;
+		const alsoSetIn = group.filter((d) => d !== chosen).map((d) => `${d.selector} (line ${d.line})`);
+		out.set(property, {
+			property,
+			value: chosen.value,
+			selector: chosen.selector,
+			line: chosen.line,
+			token: chosen.token,
+			resolvedValue: chosen.resolvedValue,
+			alsoSetIn,
+		});
+	}
+	return out;
+}
+
+function collapseWhitespace(s: string): string {
+	return s.trim().replace(/\s+/g, ' ');
+}
+
+function lower(s: string): string {
+	return collapseWhitespace(s).toLowerCase();
+}
+
+/** Paren-aware split of a value on whitespace (respects nesting). */
+function tokenize(value: string): string[] {
+	const tokens: string[] = [];
+	let depth = 0;
+	let current = '';
+	for (const ch of value) {
+		if (ch === '(') depth++;
+		else if (ch === ')') depth = Math.max(0, depth - 1);
+		if (/\s/.test(ch) && depth === 0) {
+			if (current) { tokens.push(current); current = ''; }
+		} else {
+			current += ch;
+		}
+	}
+	if (current) tokens.push(current);
+	return tokens;
+}
+
+interface HexColor { r: number; g: number; b: number; a: number }
+
+function parseHexColor(value: string): HexColor | null {
+	const m = /^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.exec(value.trim());
+	if (!m) return null;
+	const h = m[1]!;
+	if (h.length === 3) {
+		return { r: parseInt(h[0]! + h[0]!, 16), g: parseInt(h[1]! + h[1]!, 16), b: parseInt(h[2]! + h[2]!, 16), a: 1 };
+	}
+	if (h.length === 4) {
+		return {
+			r: parseInt(h[0]! + h[0]!, 16),
+			g: parseInt(h[1]! + h[1]!, 16),
+			b: parseInt(h[2]! + h[2]!, 16),
+			a: parseInt(h[3]! + h[3]!, 16) / 255,
+		};
+	}
+	if (h.length === 6) {
+		return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16), a: 1 };
+	}
+	if (h.length === 8) {
+		return {
+			r: parseInt(h.slice(0, 2), 16),
+			g: parseInt(h.slice(2, 4), 16),
+			b: parseInt(h.slice(4, 6), 16),
+			a: parseInt(h.slice(6, 8), 16) / 255,
+		};
+	}
+	return null;
+}
+
+type ColorKind = 'hex' | 'transparent' | 'currentColor' | 'functional' | 'other';
+
+function colorKind(value: string): ColorKind {
+	const v = value.trim();
+	if (/^#/.test(v)) return 'hex'; // parse failure signals unknown, never match
+	if (/^currentColor$/i.test(v)) return 'currentColor';
+	if (/^transparent$/i.test(v)) return 'transparent';
+	if (/^(rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|hwb|color)\(/i.test(v)) return 'functional';
+	return 'other';
+}
+
+function parseRgbaZero(value: string): boolean {
+	// rgba(0,0,0,0) — the one functional form understood (R-7).
+	const m = /^rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\)$/i.exec(value.trim());
+	return m !== null;
+}
+
+function isBrokenFunctional(value: string): boolean {
+	// A functional form that does not even match the shape — or is empty — is unparseable.
+	const m = /^([a-z]+)\(([^()]*)\)$/i.exec(value.trim());
+	if (!m) return true;
+	return m[2]!.trim().length === 0;
+}
+
+interface NumberToken { value: number; unit: string; isNegativeZero: boolean; isZero: boolean }
+
+function parseNumberToken(token: string): NumberToken | null {
+	const m = /^(-?)(\d+(?:\.\d+)?)([a-z%]*)$/.exec(token.trim());
+	if (!m) return null;
+	const sign = m[1]!;
+	const digits = m[2]!;
+	const unit = m[3]!;
+	const value = Number(`${sign}${digits}`);
+	if (!Number.isFinite(value)) return null;
+	return { value, unit, isNegativeZero: sign === '-' && value === 0, isZero: value === 0 };
+}
+
+function isSpecialNumberWord(token: string): boolean {
+	const t = token.trim().toLowerCase();
+	return t === 'nan' || t === 'inf' || t === '+inf' || t === '-inf' || t === 'infinity' || t === '+infinity' || t === '-infinity';
+}
+
+function normalizeHexTokens(value: string): string {
+	// Hex short↔long normalization applied to any #-token inside the value (R-7).
+	return value.replace(/#[0-9a-fA-F]{3,8}/g, (m) => {
+		const p = parseHexColor(m);
+		if (!p) return m;
+		const hex = (n: number) => n.toString(16).padStart(2, '0');
+		const alpha = p.a >= 1 ? '' : hex(Math.round(p.a * 255));
+		return `#${hex(p.r)}${hex(p.g)}${hex(p.b)}${alpha}`;
+	});
+}
+
+/** Split on top-level commas (not inside parens) — one shadow/effect layer per piece. */
+function splitLayers(value: string): string[] {
+	const layers: string[] = [];
+	let depth = 0;
+	let current = '';
+	for (const ch of value) {
+		if (ch === '(') depth++;
+		else if (ch === ')') depth = Math.max(0, depth - 1);
+		if (ch === ',' && depth === 0) {
+			const l = current.trim();
+			if (l) layers.push(l);
+			current = '';
+		} else {
+			current += ch;
+		}
+	}
+	const l = current.trim();
+	if (l) layers.push(l);
+	return layers;
+}
+
+function arraysEqual<T>(a: readonly T[], b: readonly T[]): boolean {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+	return true;
+}
+
+function valuesEqualRaw(property: string, a: string, b: string): boolean | null {
+	const aLow = lower(a);
+	const bLow = lower(b);
+	if (aLow === bLow) {
+		// Identical literal — but NaN/±Infinity never match (R-7).
+		return !isSpecialNumberWord(aLow) && !isSpecialNumberWord(bLow);
+	}
+
+	// Shadow/effect lists — declared order-insensitive: layers compared as a multiset.
+	if (ORDER_INSENSITIVE_PROPERTIES.has(property.toLowerCase())) {
+		const layersOf = (v: string) => splitLayers(v).map((layer) => normalizeHexTokens(lower(layer))).sort();
+		return arraysEqual(layersOf(a), layersOf(b));
+	}
+
+	// `calc()` is shown literally — no engine resolution (R-7). Literals differ → mismatch.
+	if (aLow.startsWith('calc(') || bLow.startsWith('calc(')) return false;
+
+	const aTokens = tokenize(aLow).map((t) => normalizeHexTokens(t));
+	const bTokens = tokenize(bLow).map((t) => normalizeHexTokens(t));
+	if (aTokens.length !== bTokens.length) return false;
+
+	for (let i = 0; i < aTokens.length; i++) {
+		const at = aTokens[i]!;
+		const bt = bTokens[i]!;
+		if (at === bt) continue;
+		if (isSpecialNumberWord(at) || isSpecialNumberWord(bt)) return false;
+		// Any #-token in the raw path must parse (R-7).
+		if (at.startsWith('#') && !parseHexColor(at)) return null;
+		if (bt.startsWith('#') && !parseHexColor(bt)) return null;
+		const an = parseNumberToken(at);
+		const bn = parseNumberToken(bt);
+		if (an && bn) {
+			if (an.isNegativeZero || bn.isNegativeZero) return false; // never equated
+			if (an.isZero && bn.isZero) {
+				// 0 ↔ 0px only (R-7); everything else with zero values → literal compare (already failed).
+				const zeroPair = (an.unit === '' && bn.unit === 'px') || (an.unit === 'px' && bn.unit === '');
+				if (!zeroPair) return false;
+				continue;
+			}
+			if (an.unit !== bn.unit) return false;
+			if (an.value !== bn.value) return false;
+			continue;
+		}
+		// One side numeric and the other not (or neither): literal comparison only.
+		return false;
+	}
+	return true;
+}
+
+function colorValuesEqual(a: string, b: string): boolean | null {
+	const aKind = colorKind(a);
+	const bKind = colorKind(b);
+	const aTrimmed = a.trim();
+	const bTrimmed = b.trim();
+
+	// transparent ↔ rgba(0,0,0,0), and identical transparency (R-7).
+	if (aKind === 'transparent' || bKind === 'transparent') {
+		const other = aKind === 'transparent' ? bTrimmed : aTrimmed;
+		const otherKind = colorKind(other);
+		if (otherKind === 'transparent') return true;
+		if (otherKind === 'functional' && parseRgbaZero(other)) return true;
+		return false;
+	}
+
+	// currentColor shown literally, never equated with a value (R-7). Identical literals match.
+	if (aKind === 'currentColor' || bKind === 'currentColor') {
+		return aKind === 'currentColor' && bKind === 'currentColor';
+	}
+
+	// One side hex, other functional/keyword — shown literally, never equated.
+	if (aKind === 'hex' && bKind !== 'hex') {
+		const pa = parseHexColor(aTrimmed);
+		if (!pa) return null; // unparseable hex → unknown
+		return lower(aTrimmed) === lower(bTrimmed);
+	}
+	if (bKind === 'hex' && aKind !== 'hex') {
+		const pb = parseHexColor(bTrimmed);
+		if (!pb) return null;
+		return lower(aTrimmed) === lower(bTrimmed);
+	}
+
+	// Hex vs hex — short↔long only (components compared, never converted).
+	if (aKind === 'hex' && bKind === 'hex') {
+		const pa = parseHexColor(aTrimmed);
+		const pb = parseHexColor(bTrimmed);
+		if (!pa || !pb) return null; // unparseable color → unknown (R-7)
+		return pa.r === pb.r && pa.g === pb.g && pa.b === pb.b && pa.a === pb.a;
+	}
+
+	// Functional forms — literal compare (no conversion); broken → unknown.
+	if (aKind === 'functional' || bKind === 'functional') {
+		if (isBrokenFunctional(aTrimmed) || isBrokenFunctional(bTrimmed)) return null;
+		return lower(aTrimmed) === lower(bTrimmed);
+	}
+
+	// Non-color-shaped values compared as literals.
+	return lower(aTrimmed) === lower(bTrimmed);
+}
+
+function valueMatches(aValue: string, bValue: string, property: string): boolean | null {
+	const aTrimmed = aValue.trim();
+	const bTrimmed = bValue.trim();
+	if (aTrimmed === '' || bTrimmed === '') return null;
+
+	const aKind = colorKind(aTrimmed);
+	const bKind = colorKind(bTrimmed);
+	if (aKind !== 'other' || bKind !== 'other') {
+		return colorValuesEqual(aTrimmed, bTrimmed);
+	}
+	return valuesEqualRaw(property, aTrimmed, bTrimmed);
+}
+
+function codeSource(param: CodeParam): string {
+	return `${param.selector} (line ${param.line})`;
+}
+
+export interface CompareOptions {
+	/** False when the Figma side is absent entirely (metadata not passed). Defaults to true. */
+	readonly metadataPassed?: boolean;
+}
+
+export function compareParameters(
+	declarations: readonly CodeDeclaration[],
+	figmaParameters: readonly FigmaParameterInput[],
+	options: CompareOptions = {},
+): ParameterVerdict[] {
+	const metadataPassed = options.metadataPassed !== false;
+	const codeGroups = groupCodeDeclarations(declarations);
+	const figmaByName = new Map<string, FigmaParameterInput>();
+	for (const p of figmaParameters) {
+		const key = p.name.trim().toLowerCase();
+		if (key.length > 0 && !figmaByName.has(key)) figmaByName.set(key, p);
+	}
+
+	const names = new Set<string>([...codeGroups.keys(), ...figmaByName.keys()]);
+	const sortedNames = [...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+	const out: ParameterVerdict[] = [];
+	for (const name of sortedNames) {
+		const code = codeGroups.get(name) ?? null;
+		const figma = figmaByName.get(name) ?? null;
+
+		// --- Metadata absent: every code-side row is unknown with an honest reason ----
+		if (!metadataPassed) {
+			if (code === null) continue; // nothing honest to show — no code value, no metadata
+			out.push({
+				name,
+				codeValue: code.value,
+				codeToken: code.token,
+				codeResolvedValue: code.resolvedValue,
+				codeSource: codeSource(code),
+				figmaValue: null,
+				figmaToken: null,
+				figmaResolvedValue: null,
+				figmaProvenance: null,
+				verdict: 'unknown',
+				provenanceNote: 'metadata not passed',
+			});
+			continue;
+		}
+
+		// --- Figma-only parameter (no code declaration) ------------------------------
+		if (code === null && figma !== null) {
+			const figmaOnly = figma.mode === 'figma-only';
+			out.push({
+				name,
+				codeValue: null,
+				codeToken: null,
+				codeResolvedValue: null,
+				codeSource: null,
+				figmaValue: figma.value ?? null,
+				figmaToken: figma.token ?? null,
+				figmaResolvedValue: figma.resolvedValue ?? null,
+				figmaProvenance: figma.provenance ?? figma.mode ?? null,
+				verdict: figmaOnly ? 'not-comparable' : 'missing-in-code',
+				provenanceNote: figmaOnly ? 'figma-only concept — no code equivalent' : null,
+			});
+			continue;
+		}
+
+		// --- Code-only parameter (no Figma parameter) --------------------------------
+		if (figma === null && code !== null) {
+			out.push({
+				name,
+				codeValue: code.value,
+				codeToken: code.token,
+				codeResolvedValue: code.resolvedValue,
+				codeSource: codeSource(code),
+				figmaValue: null,
+				figmaToken: null,
+				figmaResolvedValue: null,
+				figmaProvenance: null,
+				verdict: 'missing-in-figma',
+				provenanceNote: null,
+			});
+			continue;
+		}
+
+		// --- Both sides present ------------------------------------------------------
+		const figmaMode = figma?.mode ?? null;
+		if (figmaMode === 'not-applicable') {
+			out.push({
+				name,
+				codeValue: code!.value,
+				codeToken: code!.token,
+				codeResolvedValue: code!.resolvedValue,
+				codeSource: codeSource(code!),
+				figmaValue: figma!.value ?? null,
+				figmaToken: figma!.token ?? null,
+				figmaResolvedValue: figma!.resolvedValue ?? null,
+				figmaProvenance: figma!.provenance ?? figma!.mode ?? null,
+				verdict: 'not-applicable',
+				provenanceNote: null,
+			});
+			continue;
+		}
+		if (figmaMode === 'figma-only') {
+			out.push({
+				name,
+				codeValue: code!.value,
+				codeToken: code!.token,
+				codeResolvedValue: code!.resolvedValue,
+				codeSource: codeSource(code!),
+				figmaValue: figma!.value ?? null,
+				figmaToken: figma!.token ?? null,
+				figmaResolvedValue: figma!.resolvedValue ?? null,
+				figmaProvenance: figma!.provenance ?? figma!.mode ?? null,
+				verdict: 'not-comparable',
+				provenanceNote: 'figma-only concept — no code equivalent',
+			});
+			continue;
+		}
+
+		const codeValue = code!.value;
+		const figmaValue = figma!.value ?? null;
+		const codeToken = code!.token;
+		const codeResolved = code!.resolvedValue;
+		const figmaToken = figma!.token ?? null;
+		const figmaResolved = figma!.resolvedValue ?? null;
+		const figmaProvenance = figma!.provenance ?? figma!.mode ?? null;
+
+		const codeEmpty = codeValue === null || codeValue.trim() === '';
+		const figmaEmpty = figmaValue === null || figmaValue.trim() === '';
+		if (codeEmpty || figmaEmpty) {
+			const sides = [codeEmpty ? 'code' : null, figmaEmpty ? 'figma' : null].filter((s) => s !== null);
+			out.push({
+				name,
+				codeValue,
+				codeToken,
+				codeResolvedValue: codeResolved,
+				codeSource: codeSource(code!),
+				figmaValue,
+				figmaToken,
+				figmaResolvedValue: figmaResolved,
+				figmaProvenance,
+				verdict: 'unknown',
+				provenanceNote: sides.length === 2 ? 'both sides have an empty value' : `${sides[0]} side has an empty value`,
+			});
+			continue;
+		}
+
+		const codeTokenName = codeToken ?? extractVarName(codeValue);
+		const figmaTokenName = figmaToken ?? extractVarName(figmaValue);
+		const isDefault = figmaMode === 'default';
+		const alsoSetNote = code!.alsoSetIn.length > 0 ? `also set in: ${code!.alsoSetIn.join(', ')}` : null;
+
+		if (codeTokenName && figmaTokenName) {
+			// Both sides token-bound — reported separately from raw value equality.
+			if (codeTokenName !== figmaTokenName) {
+				out.push({
+					name,
+					codeValue,
+					codeToken: codeTokenName,
+					codeResolvedValue: codeResolved,
+					codeSource: codeSource(code!),
+					figmaValue,
+					figmaToken: figmaTokenName,
+					figmaResolvedValue: figmaResolved,
+					figmaProvenance,
+					verdict: 'mismatch',
+					provenanceNote: `tokens differ — code references ${codeTokenName}, Figma references ${figmaTokenName}`,
+				});
+				continue;
+			}
+			// Same token — resolved values compared; a broken/missing token is never match (R-7).
+			if (codeResolved === null || figmaResolved === null) {
+				const sides = [codeResolved === null ? 'code' : null, figmaResolved === null ? 'figma' : null].filter((s) => s !== null);
+				const note = sides.length === 2 ? 'code and figma sides' : `${sides[0]!} side`;
+				out.push({
+					name,
+					codeValue,
+					codeToken: codeTokenName,
+					codeResolvedValue: codeResolved,
+					codeSource: codeSource(code!),
+					figmaValue,
+					figmaToken: figmaTokenName,
+					figmaResolvedValue: figmaResolved,
+					figmaProvenance,
+					verdict: 'unknown',
+					provenanceNote: `token ${codeTokenName} is not resolvable on the ${note}`,
+				});
+				continue;
+			}
+			const resolvedEqual = valueMatches(codeResolved, figmaResolved, name); // boolean | null
+			const noteParts = [`token-bound: ${codeTokenName}`];
+			if (isDefault && resolvedEqual === true) noteParts.push('default vs explicitly-set-equal');
+			if (alsoSetNote) noteParts.push(alsoSetNote);
+			if (resolvedEqual === false) noteParts.push(`conflict — code resolves to ${codeResolved}, Figma resolves to ${figmaResolved}`);
+			out.push({
+				name,
+				codeValue,
+				codeToken: codeTokenName,
+				codeResolvedValue: codeResolved,
+				codeSource: codeSource(code!),
+				figmaValue,
+				figmaToken: figmaTokenName,
+				figmaResolvedValue: figmaResolved,
+				figmaProvenance,
+				verdict: resolvedEqual === true ? 'match' : resolvedEqual === null ? 'unknown' : 'mismatch',
+				provenanceNote: noteParts.join('; '),
+			});
+			continue;
+		}
+
+		// Mixed — one side token-bound, the other raw: resolved value is compared, noted as such.
+		if (codeTokenName || figmaTokenName) {
+			const tokenSide = codeTokenName
+				? { name: codeTokenName, resolved: codeResolved, raw: codeValue, side: 'code' }
+				: { name: figmaTokenName!, resolved: figmaResolved, raw: figmaValue!, side: 'figma' };
+			const otherRaw = codeTokenName ? figmaValue! : codeValue!;
+			if (tokenSide.resolved === null) {
+				out.push({
+					name,
+					codeValue,
+					codeToken: codeTokenName,
+					codeResolvedValue: codeResolved,
+					codeSource: codeSource(code!),
+					figmaValue,
+					figmaToken: figmaTokenName,
+					figmaResolvedValue: figmaResolved,
+					figmaProvenance,
+					verdict: 'unknown',
+					provenanceNote: `token ${tokenSide.name} is not resolvable (${tokenSide.side} side)`,
+				});
+				continue;
+			}
+			const equivalent = valueMatches(tokenSide.resolved, otherRaw, name); // boolean | null
+			const noteParts = [`token-bound ${tokenSide.side}-side resolves to ${tokenSide.resolved}; other side declares "${otherRaw}"`];
+			if (isDefault && equivalent === true) noteParts.push('default vs explicitly-set-equal');
+			if (alsoSetNote) noteParts.push(alsoSetNote);
+			if (equivalent === false) noteParts.push(`conflict — ${tokenSide.side} side resolves to ${tokenSide.resolved}, other side declares "${otherRaw}"`);
+			out.push({
+				name,
+				codeValue,
+				codeToken: codeTokenName,
+				codeResolvedValue: codeResolved,
+				codeSource: codeSource(code!),
+				figmaValue,
+				figmaToken: figmaTokenName,
+				figmaResolvedValue: figmaResolved,
+				figmaProvenance,
+				verdict: equivalent === true ? 'match' : equivalent === null ? 'unknown' : 'mismatch',
+				provenanceNote: noteParts.join('; '),
+			});
+			continue;
+		}
+
+		// Raw vs raw — the documented normalization set only.
+		const equal = valueMatches(codeValue, figmaValue, name);
+		const noteParts: string[] = [];
+		if (isDefault && equal === true) noteParts.push('default vs explicitly-set-equal');
+		if (alsoSetNote) noteParts.push(alsoSetNote);
+		if (equal === false) noteParts.push(`conflict — code declares "${codeValue}", Figma declares "${figmaValue}"`);
+		out.push({
+			name,
+			codeValue,
+			codeToken: null,
+			codeResolvedValue: null,
+			codeSource: codeSource(code!),
+			figmaValue,
+			figmaToken: null,
+			figmaResolvedValue: null,
+			figmaProvenance,
+			verdict: equal === true ? 'match' : equal === null ? 'unknown' : 'mismatch',
+			provenanceNote: noteParts.length > 0 ? noteParts.join('; ') : null,
+		});
+	}
+	return out;
+}
+
+function extractVarName(value: string | null): string | null {
+	if (!value) return null;
+	const m = /var\(\s*(--[\w-]+)/.exec(value);
+	return m ? m[1]! : null;
+}
+
+/** Conjunction rule for the component-level verdict (FR-025/FR-036). */
+export function componentVerdict(verdicts: readonly ParameterVerdict[]): ParameterVerdictKind {
+	// not-applicable rows are excluded from the requirement — their verdict is the whole basis of the row.
+	const required = verdicts.filter((v) => v.verdict !== 'not-applicable');
+	if (required.length === 0) return 'unknown';
+	if (required.every((v) => v.verdict === 'match')) return 'match';
+	if (required.some((v) => v.verdict === 'mismatch')) return 'mismatch';
+	return 'unknown'; // missing-in-*, unknown, not-comparable — not match; nothing verifiable
 }
 
 export function buildCatalogPage(input: CatalogPageInput): CatalogPage {
@@ -452,12 +1339,56 @@ function renderPreviewRegion(preview: PreviewResult | null): string {
 	return `<h3>live preview</h3>\n${marker}${figures}${more}`;
 }
 
+/**
+ * Render the parameter-comparison region (US3). One row per parameter, sorted
+ * alphabetically by the engine — both sides' raw values shown (code: value +
+ * token + resolvedValue + source; Figma: value + token + resolvedValue +
+ * provenance), verdict column, provenance note. `unknown`/`missing-in-*`/
+ * `not-applicable` are never rendered as `match` (FR-025/FR-036).
+ */
+export function renderComparisonRegion(
+	comparison: readonly ParameterVerdict[] | null,
+	unparsed: readonly UnparsedRule[] | null = null,
+): string {
+	const unparsedBlock = unparsed !== null && unparsed.length > 0
+		? `\n<h4 class="unparsed-heading">unparsed rules (not parsed — listed, never guessed)</h4>\n<ul class="unparsed-list">\n${unparsed.map((u) => `<li><code>${escapeHtml(u.header)}</code> <span class="cell-source">line ${u.line}</span></li>`).join('\n')}\n</ul>`
+		: '';
+	if (comparison === null) {
+		return '<h3>parameter comparison</h3>\n<div class="placeholder">parameter comparison: not wired (US3 — Phase 5)</div>';
+	}
+	if (comparison.length === 0) {
+		return `<h3>parameter comparison</h3>\n<div class="placeholder">no parameters to compare</div>${unparsedBlock}`;
+	}
+	const verdict = componentVerdict(comparison);
+	const required = comparison.filter((v) => v.verdict !== 'not-applicable');
+	const detail = `${required.length} required, ${required.filter((v) => v.verdict === 'match').length} verified match`;
+	const rows = comparison
+		.map((v) => {
+			const codeCell =
+				v.codeValue === null
+					? '<span class="cell-missing">missing-in-code</span>'
+					: `<span class="value">${escapeHtml(v.codeValue)}</span>` +
+						(v.codeToken ? `<span class="cell-token">${escapeHtml(v.codeToken)}${v.codeResolvedValue ? ` → ${escapeHtml(v.codeResolvedValue)}` : ' (unresolved)'}</span>` : '') +
+						(v.codeSource ? `<span class="cell-source">${escapeHtml(v.codeSource)}</span>` : '');
+			const figmaCell =
+				v.figmaValue === null
+					? '<span class="cell-missing">missing-in-figma</span>'
+					: `<span class="value">${escapeHtml(v.figmaValue)}</span>` +
+						(v.figmaToken ? `<span class="cell-token">${escapeHtml(v.figmaToken)}${v.figmaResolvedValue ? ` → ${escapeHtml(v.figmaResolvedValue)}` : ' (unresolved)'}</span>` : '') +
+						(v.figmaProvenance ? `<span class="cell-source">${escapeHtml(v.figmaProvenance)}</span>` : '');
+			const note = v.provenanceNote ? escapeHtml(v.provenanceNote) : '—';
+			return `<tr><td class="param-name">${escapeHtml(v.name)}</td><td>${codeCell}</td><td>${figmaCell}</td><td data-verdict="${escapeHtml(v.verdict)}">${escapeHtml(v.verdict)}</td><td class="cell-note">${note}</td></tr>`;
+		})
+		.join('\n');
+	return `<h3>parameter comparison</h3>\n<p class="comparison-summary" data-verdict="${escapeHtml(verdict)}">component verdict: ${escapeHtml(verdict)} <span class="summary-detail">(${escapeHtml(detail)})</span></p>\n<table class="comparison-table">\n<thead><tr><th>parameter</th><th>code</th><th>figma</th><th>verdict</th><th>note</th></tr></thead>\n<tbody>\n${rows}\n</tbody>\n</table>${unparsedBlock}`;
+}
+
 function renderSection(entry: CatalogEntry): string {
-	return `<section id="${escapeHtml(anchorFor(entry.id))}" data-anchor="${escapeHtml(anchorFor(entry.id))}" data-component-id="${escapeHtml(entry.id)}" data-status="${escapeHtml(entry.status)}" data-verdict="unknown">
+	const verdict = entry.comparison === null ? 'unknown' : componentVerdict(entry.comparison);
+	return `<section id="${escapeHtml(anchorFor(entry.id))}" data-anchor="${escapeHtml(anchorFor(entry.id))}" data-component-id="${escapeHtml(entry.id)}" data-status="${escapeHtml(entry.status)}" data-verdict="${escapeHtml(verdict)}">
 ${renderEntryHeader(entry)}
 ${renderPreviewRegion(entry.preview)}
-<h3>parameter comparison</h3>
-<div class="placeholder">parameter comparison: not wired (US3 — Phase 5)</div>
+${renderComparisonRegion(entry.comparison, entry.unparsed)}
 <h3>screenshot</h3>
 <div class="placeholder">screenshot: not wired (US4 — Phase 6)</div>
 <h3>sync date + stale</h3>

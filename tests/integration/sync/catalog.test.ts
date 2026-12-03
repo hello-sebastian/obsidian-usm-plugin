@@ -292,3 +292,84 @@ describe('catalog CLI — preview stage (T009)', () => {
 		expect(readFileSync(join(dir, 'out', 'index.html'), 'utf8')).toBe(before);
 	});
 });
+
+// ---- T013: parameter comparison region — real CLI, honest verdicts ----
+describe('catalog CLI — parameter comparison (T013)', () => {
+	it('comparison table present per entry; honest states; button shows no parameters, never a fabricated match', () => {
+		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		expect(html).toContain('comparison-table');
+
+		const story = html.slice(html.indexOf('id="component-story"'), html.indexOf('id="component-chips"'));
+		expect(story).toContain('comparison-table');
+		expect(story).toContain('data-verdict="missing-in-code"');
+		expect(story).not.toContain('data-verdict="match"');
+
+		// button: metadata present but carries no parameters + no extractor selectors → honest marker
+		const button = html.slice(html.indexOf('id="component-button"'));
+		expect(button).not.toContain('comparison-table');
+		expect(button).toContain('no parameters to compare');
+	});
+
+	it('metadata absent → every code-side row unknown with "metadata not passed"; no match anywhere', () => {
+		const r = run(fixtureArgs());
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		expect(html).not.toContain('data-verdict="match"');
+		const story = html.slice(html.indexOf('id="component-story"'), html.indexOf('id="component-chips"'));
+		expect(story).toContain('metadata not passed');
+		expect(story).not.toContain('data-verdict="match"');
+	});
+
+	it('known mismatch row → mismatch + conflict note, never match', () => {
+		const meta = join(dir, 'synthetic-meta-mismatch.json');
+		writeFileSync(meta, JSON.stringify({
+			fileKey: 'AAAAAAAAAAAAAAAAAAAAAA',
+			nodeId: '200:101',
+			components: [{
+				nodeId: '200:101',
+				name: 'Story',
+				kind: 'COMPONENT',
+				nested: false,
+				parameters: [{ name: 'display', value: 'grid', provenance: 'figma' }],
+			}],
+		}));
+		const r = run(fixtureArgs(['--figma', meta]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		const story = html.slice(html.indexOf('id="component-story"'), html.indexOf('id="component-chips"'));
+		expect(story).toContain('data-verdict="mismatch"');
+		expect(story).toContain('conflict — code declares &quot;flex&quot;, Figma declares &quot;grid&quot;');
+	});
+
+	it('@media rule for the component class renders as a clearly marked unparsed block through the real CLI', () => {
+		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		const story = html.slice(html.indexOf('id="component-story"'), html.indexOf('id="component-chips"'));
+		expect(story).toContain('unparsed rules (not parsed — listed, never guessed)');
+		expect(story).toContain('@media (max-width: 768px)');
+	});
+
+	it('default-shape match with explicit-default provenance → match + default-vs-explicit note', () => {
+		const meta = join(dir, 'synthetic-meta-default.json');
+		writeFileSync(meta, JSON.stringify({
+			fileKey: 'AAAAAAAAAAAAAAAAAAAAAA',
+			nodeId: '200:101',
+			components: [{
+				nodeId: '200:101',
+				name: 'Story',
+				kind: 'COMPONENT',
+				nested: false,
+				parameters: [{ name: 'display', value: 'flex', mode: 'default', provenance: 'figma' }],
+			}],
+		}));
+		const r = run(fixtureArgs(['--figma', meta]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		const story = html.slice(html.indexOf('id="component-story"'), html.indexOf('id="component-chips"'));
+		expect(story).toContain('data-verdict="match"');
+		expect(story).toContain('default vs explicitly-set-equal');
+	});
+});

@@ -23,7 +23,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isErr } from '../domain/errors.ts';
 import { isIso8601, MANIFEST_VERSION, validateManifest, type Manifest } from '../domain/manifest.ts';
-import { attachPreviews, buildCatalogPage, renderPage, type CatalogMetadata, type CatalogPage, type PreviewResult, type PreviewVariant } from '../domain/catalog.ts';
+import { attachComparison, attachPreviews, buildCatalogPage, compareParameters, extractCodeStyles, renderPage, type CatalogMetadata, type CatalogPage, type FigmaParameterInput, type ParameterVerdict, type PreviewResult, type PreviewVariant } from '../domain/catalog.ts';
 import { emitJson, parseCliArgs } from '../lib/cli.ts';
 import { loadJsonFile, listFiles, readTextFile, resolveRepoRoot, resolveRepoPath, writeAtomic } from '../lib/io.ts';
 
@@ -108,8 +108,56 @@ function validateMetadata(raw: unknown): CatalogMetadata | null {
 		if (typeof compRaw !== 'object' || compRaw === null) return null;
 		const c = compRaw as Record<string, unknown>;
 		if (!isNonEmptyString(c.nodeId) || !isNonEmptyString(c.name)) return null;
+		if (c.parameters !== undefined) {
+			if (!Array.isArray(c.parameters)) return null;
+			for (const paramRaw of c.parameters) {
+				if (typeof paramRaw !== 'object' || paramRaw === null) return null;
+				const p = paramRaw as Record<string, unknown>;
+				if (!isNonEmptyString(p.name)) return null;
+				for (const key of ['value', 'token', 'resolvedValue', 'provenance', 'mode'] as const) {
+					if (p[key] !== undefined && p[key] !== null && typeof p[key] !== 'string') return null;
+				}
+			}
+		}
 	}
 	return raw as CatalogMetadata;
+}
+
+/** Class names from an extractor selector (".usm-story-card" → ["usm-story-card"]). */
+function classesFromSelector(selector: string): string[] {
+	return [...selector.matchAll(/\.([\w-]+)/g)].map((m) => m[1]!);
+}
+
+function figmaParamsOf(comp: { parameters?: readonly { name: string; value?: string | null; token?: string | null; resolvedValue?: string | null; provenance?: string | null; mode?: string | null }[] | undefined }): FigmaParameterInput[] {
+	return (comp.parameters ?? []).map((p) => ({
+		name: p.name,
+		value: p.value ?? null,
+		token: p.token ?? null,
+		resolvedValue: p.resolvedValue ?? null,
+		provenance: p.provenance ?? null,
+		mode: p.mode ?? null,
+	}));
+}
+
+/**
+ * The parameter-comparison stage (US3 / T013) — pure: declarations are extracted
+ * from styles.css via the component's recorded selectors; the Figma side comes
+ * from session-side metadata. Never reads Figma; never invents values.
+ * metadata absent → every code-side row is unknown with "metadata not passed".
+ */
+function attachComparisonStage(page: CatalogPage, stylesCss: string, metadata: CatalogMetadata | null, previewMap: Record<string, unknown>): CatalogPage {
+	const byId = new Map<string, { comparison: readonly ParameterVerdict[]; unparsed: readonly { header: string; line: number }[] }>();
+	for (const entry of page.entries) {
+		const targetRaw = previewMap[entry.id] as Record<string, unknown> | undefined;
+		const extractor = typeof targetRaw?.extractor === 'string' ? targetRaw.extractor : null;
+		const classes = extractor ? classesFromSelector(extractor) : [];
+		const extracted = classes.length > 0 ? extractCodeStyles(stylesCss, classes) : { declarations: [], unparsed: [] };
+		const figmaComp = metadata?.components.find((c) => c.nodeId === entry.figmaNodeId) ?? null;
+		const figmaParams = figmaComp ? figmaParamsOf(figmaComp) : [];
+		const comparison = compareParameters(extracted.declarations, figmaParams, { metadataPassed: metadata !== null });
+		byId.set(entry.id, { comparison, unparsed: extracted.unparsed });
+	}
+	return attachComparison(page, byId);
 }
 
 function baseName(p: string): string {
@@ -312,6 +360,13 @@ async function main(): Promise<number> {
 		manifestLabel: baseName(manifestPath),
 		stateLabel: baseName(statePath),
 		metadataLabel: values.figma ? baseName(resolveRepoPath(repoRoot, values.figma)) : null,
+		// Honesty: the header lists what is NOT yet wired. Preview (US2) and comparison (US3)
+		// are wired by this pipeline — never claim them unwired.
+		notVerified: [
+			'screenshot provenance (US4 — not wired — Phase 6)',
+			'sync-date / stale wiring (US5 — not wired — Phase 7)',
+			'no Figma fetch — metadata enters session-side only',
+		],
 		findings,
 	});
 
@@ -348,6 +403,7 @@ async function main(): Promise<number> {
 			loaded.cleanup();
 		}
 	}
+	finalPage = attachComparisonStage(finalPage, stylesResult.value, metadata, mapCheck.map);
 	const html = renderPage(finalPage, stylesResult.value);
 
 	// write atomically — the temp file and rename happen inside the output directory
