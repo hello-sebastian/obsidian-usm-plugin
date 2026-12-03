@@ -1,0 +1,344 @@
+/**
+ * T005/T006 — pure catalog page model + HTML generation.
+ *
+ * The page model is pure (zero fs/network): manifest order canonical,
+ * code-only (null-nodeId manifest entries) and metadata-only (Figma-only)
+ * entries appended sorted by id, name collisions reported never merged,
+ * stable anchors, zero-component valid page, generatedAt isolated to the
+ * header region.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+	anchorFor,
+	buildCatalogPage,
+	escapeHtml,
+	type CatalogPage,
+} from '../../../sync/domain/catalog.ts';
+import type { Manifest } from '../../../sync/domain/manifest.ts';
+import type { CatalogMetadata } from '../../../sync/domain/catalog.ts';
+
+const FIXED_NOW = '2026-01-01T00:00:00.000Z';
+
+function entry(overrides: Record<string, unknown> = {}) {
+	return {
+		id: 'story',
+		name: 'Story',
+		figmaNodeId: '200:101',
+		codePaths: ['src/ui/story-card.ts'],
+		variants: [],
+		variantCoverage: 'full' as const,
+		syncStatus: 'in-sync' as const,
+		lastSyncedAt: '2026-01-01T00:00:00.000Z',
+		...overrides,
+	};
+}
+
+function manifest(components: ReturnType<typeof entry>[]): Manifest {
+	return { version: '1', updatedAt: FIXED_NOW, components: components as Manifest['components'] };
+}
+
+const META: CatalogMetadata = {
+	fileKey: 'AAAAAAAAAAAAAAAAAAAAAA',
+	nodeId: '200:1',
+	components: [
+		{
+			nodeId: '200:101',
+			name: 'Story',
+			kind: 'COMPONENT',
+			nested: false,
+			devModeUrl: 'https://www.figma.com/design/AAAAAAAAAAAAAAAAAAAAAA/Story?node-id=200-101',
+		} as never,
+		{
+			nodeId: '200:200',
+			name: 'Figma only',
+			kind: 'COMPONENT',
+			nested: false,
+			devModeUrl: 'https://www.figma.com/design/AAAAAAAAAAAAAAAAAAAAAA/Figma%20only?node-id=200-200',
+		} as never,
+	],
+};
+
+describe('buildCatalogPage — ordering', () => {
+	it('well-mapped manifest entries keep manifest order', () => {
+		const m = manifest([entry({ id: 'story' }), entry({ id: 'chips', name: 'Chips', figmaNodeId: '200:102' })]);
+		const page = buildCatalogPage({ manifest: m, generatedAt: FIXED_NOW });
+		expect(page.entries.map((e) => e.id)).toEqual(['story', 'chips']);
+		expect(page.entries.map((e) => e.order)).toEqual([0, 1]);
+	});
+
+	it('code-only (null-nodeId) + metadata-only entries appended sorted by id, labeled unmapped', () => {
+		const m = manifest([
+			entry({ id: 'alpha', name: 'Alpha', figmaNodeId: null }),
+			entry({ id: 'beta', name: 'Beta', figmaNodeId: '200:101' }),
+		]);
+		const page = buildCatalogPage({ manifest: m, generatedAt: FIXED_NOW, metadata: META });
+		// beta (well-mapped) first, alpha (unmapped) + Figma-only 200:200 appended sorted by id
+		expect(page.entries.map((e) => e.id)).toEqual(['beta', '200:200', 'alpha']); // appended group sorted by id
+		expect(page.entries.find((e) => e.id === 'alpha')?.status).toBe('unmapped');
+		expect(page.entries.find((e) => e.id === 'alpha')?.warnings).toContain('missing-figma-node');
+		expect(page.entries.find((e) => e.id === '200:200')?.status).toBe('unmapped');
+		expect(page.entries.find((e) => e.id === '200:200')?.warnings).toContain('missing-code-path');
+		expect(page.entries.find((e) => e.id === '200:200')?.figmaNodeId).toBe('200:200');
+	});
+
+	it('metadata-only entry never replaces or merges an existing manifest entry', () => {
+		const m = manifest([entry({ id: 'story' })]);
+		const page = buildCatalogPage({ manifest: m, generatedAt: FIXED_NOW, metadata: META });
+		expect(page.entries.find((e) => e.id === 'story')).toBeDefined();
+		expect(page.entries.find((e) => e.id === '200:200')).toBeDefined();
+		expect(page.entries).toHaveLength(2);
+	});
+});
+
+describe('buildCatalogPage — identity & collisions', () => {
+	it('stable anchor: component-<id> verbatim, never derived from the display name', () => {
+		expect(anchorFor('story')).toBe('component-story');
+		expect(anchorFor('25:2036')).toBe('component-25:2036');
+	});
+
+	it('name collision reported as a page-level warning, never merged', () => {
+		const m = manifest([
+			entry({ id: 'a', name: 'Same' }),
+			entry({ id: 'b', name: 'Same', figmaNodeId: '200:102' }),
+		]);
+		const page = buildCatalogPage({ manifest: m, generatedAt: FIXED_NOW });
+		expect(page.entries.map((e) => e.id)).toEqual(['a', 'b']); // both present, not merged
+		expect(page.warnings.length).toBeGreaterThanOrEqual(1);
+		const collision = page.warnings.find((w) => w.includes('display-name-collision'));
+		expect(collision).toBeDefined();
+		expect(collision).toContain('a');
+		expect(collision).toContain('b');
+	});
+});
+
+describe('buildCatalogPage — generatedAt isolation', () => {
+	it('generatedAt lives only in the page/header, never in per-component content', () => {
+		const m = manifest([entry()]);
+		const page = buildCatalogPage({ manifest: m, generatedAt: FIXED_NOW, metadata: META });
+		expect(page.generatedAt).toBe(FIXED_NOW);
+		expect(page.header.generatedAt).toBe(FIXED_NOW);
+		expect(JSON.stringify(page.entries)).not.toContain(FIXED_NOW);
+		expect(JSON.stringify(page.warnings)).not.toContain(FIXED_NOW);
+	});
+
+	it('two builds with identical inputs differ only by generatedAt', () => {
+		const m = manifest([entry()]);
+		const p1 = buildCatalogPage({ manifest: m, generatedAt: '2026-01-01T00:00:00.000Z', metadata: META });
+		const p2 = buildCatalogPage({ manifest: m, generatedAt: '2026-06-15T09:30:00.000Z', metadata: META });
+		expect(JSON.stringify(p1.entries)).toBe(JSON.stringify(p2.entries));
+		expect(JSON.stringify(p1.warnings)).toBe(JSON.stringify(p2.warnings));
+		expect(p1.generatedAt).not.toBe(p2.generatedAt);
+	});
+});
+
+describe('buildCatalogPage — zero-component page', () => {
+	it('zero components → valid page with explicit marker in warnings', () => {
+		const m = manifest([]);
+		const page = buildCatalogPage({ manifest: m, generatedAt: FIXED_NOW });
+		expect(page.entries).toEqual([]);
+		expect(page.warnings.some((w) => w.includes('zero components'))).toBe(true);
+		expect(page.header.generatedAt).toBe(FIXED_NOW);
+	});
+});
+
+describe('buildCatalogPage — header + config', () => {
+	it('header states what the page is, provenance labels, vocabulary, not-verified', () => {
+		const page = buildCatalogPage({
+			manifest: manifest([entry()]),
+			generatedAt: FIXED_NOW,
+			manifestLabel: 'design-system.map.json',
+			stateLabel: 'sync-state.json',
+			metadataLabel: null,
+		});
+		expect(page.header.what).toBeTruthy();
+		expect(page.header.generatedFrom.manifest).toBe('design-system.map.json');
+		expect(page.header.generatedFrom.state).toBe('sync-state.json');
+		expect(page.header.vocabulary.length).toBeGreaterThan(0);
+		expect(page.header.notVerified.length).toBeGreaterThan(0);
+	});
+});
+
+describe('escapeHtml', () => {
+	it('escapes the five HTML-significant characters', () => {
+		expect(escapeHtml(`<script>"x" & 'y'</script>`)).toBe(
+			'&lt;script&gt;&quot;x&quot; &amp; &#39;y&#39;&lt;/script&gt;',
+		);
+	});
+});
+
+describe('figmaReference derivation', () => {
+	it('well-mapped manifest entry carries source figma + nodeId + devModeUrl', () => {
+		const page = buildCatalogPage({ manifest: manifest([entry()]), generatedAt: FIXED_NOW, metadata: META });
+		const ref = page.entries[0]?.figmaReference;
+		expect(ref?.source).toBe('figma');
+		expect(ref?.nodeId).toBe('200:101');
+		expect(ref?.devModeUrl).toBe('https://www.figma.com/design/AAAAAAAAAAAAAAAAAAAAAA/Story?node-id=200-101');
+	});
+
+	it('null-nodeId entry → missing-figma-node, honestly null', () => {
+		const page = buildCatalogPage({ manifest: manifest([entry({ figmaNodeId: null })]), generatedAt: FIXED_NOW });
+		const ref = page.entries[0]?.figmaReference;
+		expect(ref?.source).toBe('missing-figma-node');
+		expect(ref?.nodeId).toBeNull();
+		expect(ref?.devModeUrl).toBeNull();
+	});
+
+	it('variantCoverage passed through verbatim; non-full coverage with variants adds variant-coverage-gap warning', () => {
+		const page = buildCatalogPage({
+			manifest: manifest([entry({
+				variants: [{ kind: 'state', axis: 'State', values: ['Default', 'Hover'], figmaAxisIds: [], codeRepresentation: 'CSS' }],
+				variantCoverage: 'partial',
+			})]),
+			generatedAt: FIXED_NOW,
+		});
+		expect(page.entries[0]?.variantCoverage).toBe('partial');
+		expect(page.entries[0]?.warnings).toContain('variant-coverage-gap');
+	});
+
+	it('duplicates surface as duplicate-node-id warnings', () => {
+		const dup = { nodeId: '25:2036', pairedWith: '25:2040', note: 'duplicate Chevron Backward' };
+		const page = buildCatalogPage({
+			manifest: manifest([entry({ duplicates: [dup] })]),
+			generatedAt: FIXED_NOW,
+		});
+		expect(page.entries[0]?.warnings.some((w) => w.startsWith('duplicate-node-id'))).toBe(true);
+	});
+});
+
+describe('CatalogPage type smoke', () => {
+	it('page round-trips through JSON', () => {
+		const page = buildCatalogPage({ manifest: manifest([entry()]), generatedAt: FIXED_NOW });
+		const parsed = JSON.parse(JSON.stringify(page)) as CatalogPage;
+		expect(parsed.entries).toHaveLength(1);
+	});
+});
+
+// ---- T006: HTML generation ----
+import { renderPage } from '../../../sync/domain/catalog.ts';
+
+const STYLES = ".usm-story-card { display: flex; }\n.usm-add-btn { padding: 4px; }\n";
+
+function samplePage(generatedAt = FIXED_NOW) {
+	return buildCatalogPage({
+		manifest: manifest([entry()]),
+		generatedAt,
+		manifestLabel: 'design-system.map.json',
+		stateLabel: 'sync-state.json',
+		metadataLabel: null,
+	});
+}
+
+describe('renderPage — markup safety', () => {
+	it('component name with HTML markup is inserted as escaped text, never as markup', () => {
+		const page = buildCatalogPage({
+			manifest: manifest([entry({ name: '<script>alert("xss")</script> & "quoted"' })]),
+			generatedAt: FIXED_NOW,
+		});
+		const html = renderPage(page, STYLES);
+		expect(html).not.toContain('<script>alert');
+		expect(html).toContain('&lt;script&gt;');
+	});
+
+	it('output contains no <script>, <iframe>, event handlers, or javascript: URLs', () => {
+		const html = renderPage(samplePage(), STYLES);
+		expect(html).not.toMatch(/<script/i);
+		expect(html).not.toMatch(/<iframe/i);
+		expect(html).not.toMatch(/\son[a-z]+\s*=/i);
+		expect(html).not.toMatch(/javascript:/i);
+	});
+
+	it('page embeds only the chrome <style> block + the inlined plugin styles.css', () => {
+		const html = renderPage(samplePage(), STYLES);
+		expect(html.match(/<style/gi)).toHaveLength(2);
+		expect(html).toContain(STYLES);
+	});
+});
+
+describe('renderPage — structure', () => {
+	it('section carries id/data-anchor/data-component-id/data-status/data-verdict', () => {
+		const html = renderPage(samplePage(), STYLES);
+		expect(html).toContain('id="component-story"');
+		expect(html).toContain('data-anchor="component-story"');
+		expect(html).toContain('data-component-id="story"');
+		expect(html).toContain('data-status="in-sync"');
+		expect(html).toContain('data-verdict=');
+	});
+
+	it('zero-component page carries the explicit marker', () => {
+		const page = buildCatalogPage({ manifest: manifest([]), generatedAt: FIXED_NOW });
+		const html = renderPage(page, STYLES);
+		expect(html).toContain('zero components');
+	});
+
+	it('entry header shows name, stable id, code location, product status, figma reference, variant coverage', () => {
+		const html = renderPage(samplePage(), STYLES);
+		expect(html).toContain('Story');
+		expect(html).toContain('story');
+		expect(html).toContain('src/ui/story-card.ts');
+		expect(html).toContain('unknown'); // productStatus
+		expect(html).toContain('full'); // variantCoverage
+		expect(html).toContain('200:101'); // linked Figma reference carries the node id
+	});
+
+	it('no absolute paths or environment hostnames', () => {
+		const html = renderPage(samplePage(), STYLES);
+		expect(html).not.toMatch(/\/Users\//);
+		expect(html).not.toMatch(/file:\/\//);
+		expect(html).not.toMatch(/localhost|127\.0\.0\.1/);
+		expect(html).not.toMatch(/C:\\/);
+	});
+
+	it('UTF-8-clean single-newline-ending output with no CR', () => {
+		const html = renderPage(samplePage(), STYLES);
+		expect(html.endsWith('\n')).toBe(true);
+		expect(html).not.toContain('\r');
+	});
+});
+
+describe('renderPage — determinism', () => {
+	it('two builds differ only by generatedAt', () => {
+		const htmlA = renderPage(samplePage('2026-01-01T00:00:00.000Z'), STYLES);
+		const htmlB = renderPage(samplePage('2026-06-15T09:30:00.000Z'), STYLES);
+		expect(htmlA.replaceAll('2026-01-01T00:00:00.000Z', '<G>')).toBe(htmlB.replaceAll('2026-06-15T09:30:00.000Z', '<G>'));
+	});
+
+	it('generatedAt appears only in the meta tag + header region, never in an entry section', () => {
+		const html = renderPage(samplePage(), STYLES);
+		const section = html.slice(html.indexOf('<main>'));
+		expect(section).not.toContain(FIXED_NOW);
+	});
+});
+
+// ---- review fixes: scheme guard + findings surfacing ----
+describe('figmaReference — scheme guard (review round 1)', () => {
+	it('a javascript: devModeUrl is rejected at the generator boundary, never rendered as an href', () => {
+		const poisoned: CatalogMetadata = {
+			fileKey: 'AAAAAAAAAAAAAAAAAAAAAA',
+			nodeId: '200:101',
+			components: [
+				{ nodeId: '200:101', name: 'Story', kind: 'COMPONENT', nested: false, devModeUrl: 'javascript:alert(1)' } as never,
+			],
+		};
+		const page = buildCatalogPage({ manifest: manifest([entry()]), generatedAt: FIXED_NOW, metadata: poisoned });
+		expect(page.entries[0]?.figmaReference.devModeUrl).toBeNull();
+		const html = renderPage(page, STYLES);
+		expect(html).not.toMatch(/href="javascript:/i);
+	});
+
+	it('an explicit https devModeUrl is preserved', () => {
+		const page = buildCatalogPage({ manifest: manifest([entry()]), generatedAt: FIXED_NOW, metadata: META });
+		expect(page.entries[0]?.figmaReference.devModeUrl).toBe(META.components[0]?.devModeUrl);
+	});
+});
+
+describe('buildCatalogPage — validator findings surfaced (review round 1)', () => {
+	it('findings from the CLI are rendered as page-level warnings, sorted, never dropped', () => {
+		const page = buildCatalogPage({
+			manifest: manifest([entry()]),
+			generatedAt: FIXED_NOW,
+			findings: ['missing-code-path: Story: no codePaths glob resolves', 'duplicate-node-id: 25:2036 shared by icon-frame'],
+		});
+		expect(page.warnings).toContain('missing-code-path: Story: no codePaths glob resolves');
+		expect(page.warnings).toContain('duplicate-node-id: 25:2036 shared by icon-frame');
+	});
+});

@@ -1,0 +1,225 @@
+#!/usr/bin/env node
+/**
+ * `sync/scripts/catalog.ts` — thin CLI entry point for the design-system catalog.
+ *
+ *   node sync/scripts/catalog.ts --manifest design-system.map.json --state sync-state.json [--figma <file>] [--preview-map <path>] [--out <dir>]
+ *
+ * READ-ONLY over inputs; never reads Figma directly (metadata enters as a
+ * session-side JSON file); never writes any source file; never imports by the
+ * plugin. exit 0 ok / 1 invalid input / 2 write failure / 3 unexpected.
+ * stderr carries progress notes only — stdout is one JSON summary (or one
+ * JSON error object), never partial page content.
+ *
+ * The preview stage (US2 / T009) is intentionally not wired yet: the page
+ * renders placeholder preview regions. The exit-3 path is a top-level catch-all
+ * — the real runner-bundle build failure at generation time lands in T009.
+ */
+import { mkdirSync } from 'node:fs';
+import { isErr } from '../domain/errors.ts';
+import { isIso8601, MANIFEST_VERSION, validateManifest, type Manifest } from '../domain/manifest.ts';
+import { buildCatalogPage, renderPage, type CatalogMetadata, type CatalogPage } from '../domain/catalog.ts';
+import { emitJson, parseCliArgs } from '../lib/cli.ts';
+import { loadJsonFile, listFiles, readTextFile, resolveRepoRoot, resolveRepoPath, writeAtomic } from '../lib/io.ts';
+
+function usage(): string {
+	return 'usage: node sync/scripts/catalog.ts --manifest <path> --state <path> [--figma <file>] [--preview-map <path>] [--out <dir>]';
+}
+
+function failInput(code: string, detail: string): number {
+	emitJson({ status: 'error', error: { code, message: detail } });
+	return 1;
+}
+
+function validateSyncState(raw: unknown): { ok: true } | { ok: false } {
+	if (typeof raw !== 'object' || raw === null) return { ok: false };
+	const s = raw as Record<string, unknown>;
+	if (s.version !== '1') return { ok: false };
+	if (s.lastSyncRunId !== null && typeof s.lastSyncRunId !== 'string') return { ok: false };
+	if (s.lastSyncAt !== null && typeof s.lastSyncAt !== 'string') return { ok: false };
+	if (typeof s.manifestHash !== 'string') return { ok: false };
+	if (typeof s.components !== 'object' || s.components === null || Array.isArray(s.components)) return { ok: false };
+	return { ok: true };
+}
+
+function isNonEmptyString(v: unknown): v is string {
+	return typeof v === 'string' && v.trim().length > 0;
+}
+
+function isVariantSelectors(v: unknown): boolean {
+	if (v === undefined) return true; // absent → treated as {}
+	if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
+	return Object.values(v as Record<string, unknown>).every((value) => isNonEmptyString(value));
+}
+
+function isFixtureShape(v: unknown): boolean {
+	if (v === null || v === undefined) return true;
+	return typeof v === 'object' && !Array.isArray(v);
+}
+
+function validatePreviewMap(raw: unknown): { ok: true; map: Record<string, unknown> } | { ok: false; error: string } {
+	if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { ok: false, error: 'preview-map must be a JSON object' };
+	const map = raw as Record<string, unknown>;
+	if (map.defaultInlineCap !== undefined && (typeof map.defaultInlineCap !== 'number' || map.defaultInlineCap < 1 || map.defaultInlineCap > 4)) {
+		return { ok: false, error: 'defaultInlineCap must be a number between 1 and 4' };
+	}
+	if (map.fallbackReason !== undefined && !isNonEmptyString(map.fallbackReason)) {
+		return { ok: false, error: 'fallbackReason must be a non-empty string' };
+	}
+	if (map.note !== undefined && !isNonEmptyString(map.note)) {
+		return { ok: false, error: 'note must be a non-empty string' };
+	}
+	if (typeof map.components !== 'object' || map.components === null || Array.isArray(map.components)) {
+		return { ok: false, error: 'components must be an object keyed by manifest id' };
+	}
+	const components = map.components as Record<string, unknown>;
+	for (const [id, targetRaw] of Object.entries(components)) {
+		if (typeof targetRaw !== 'object' || targetRaw === null || Array.isArray(targetRaw)) {
+			return { ok: false, error: `components.${id} must be an object` };
+		}
+		const t = targetRaw as Record<string, unknown>;
+		if (t.module !== undefined && !isNonEmptyString(t.module)) return { ok: false, error: `components.${id}.module must be a non-empty string` };
+		if (t.export !== undefined && t.export !== null && !isNonEmptyString(t.export)) return { ok: false, error: `components.${id}.export must be a string or null` };
+		if (!isFixtureShape(t.fixture)) return { ok: false, error: `components.${id}.fixture must be an object or null` };
+		if (t.extractor !== undefined && t.extractor !== null && !isNonEmptyString(t.extractor)) return { ok: false, error: `components.${id}.extractor must be a string or null` };
+		if (!isVariantSelectors(t.variantSelectors)) return { ok: false, error: `components.${id}.variantSelectors must map to non-empty strings` };
+		if (t.inlineCap !== undefined && (typeof t.inlineCap !== 'number' || t.inlineCap < 1 || t.inlineCap > 4)) return { ok: false, error: `components.${id}.inlineCap must be a number between 1 and 4` };
+		if (!isNonEmptyString(t.fallbackReason)) return { ok: false, error: `components.${id}.fallbackReason must be a non-empty string` };
+	}
+	return { ok: true, map: components };
+}
+
+function validateMetadata(raw: unknown): CatalogMetadata | null {
+	if (typeof raw !== 'object' || raw === null) return null;
+	const m = raw as Record<string, unknown>;
+	if (!isNonEmptyString(m.fileKey) || !isNonEmptyString(m.nodeId)) return null;
+	if (!Array.isArray(m.components)) return null;
+	for (const compRaw of m.components) {
+		if (typeof compRaw !== 'object' || compRaw === null) return null;
+		const c = compRaw as Record<string, unknown>;
+		if (!isNonEmptyString(c.nodeId) || !isNonEmptyString(c.name)) return null;
+	}
+	return raw as CatalogMetadata;
+}
+
+function baseName(p: string): string {
+	const parts = p.replace(/\\/g, '/').split('/');
+	return parts[parts.length - 1] ?? p;
+}
+
+function failWrite(detail: string): number {
+	emitJson({ status: 'error', error: { code: 'write-failure', message: detail } });
+	return 2;
+}
+
+function main(): number {
+	const { values, help } = parseCliArgs(process.argv.slice(2), ['--manifest', '--state', '--figma', '--preview-map', '--out']);
+	if (help) {
+		process.stdout.write(`${usage()}\n`);
+		return 0;
+	}
+	if (!values.manifest || !values.state) return failInput('missing-input', usage());
+
+	const repoRoot = resolveRepoRoot(undefined);
+	const manifestPath = resolveRepoPath(repoRoot, values.manifest);
+	const statePath = resolveRepoPath(repoRoot, values.state);
+	const previewMapPath = resolveRepoPath(repoRoot, values['preview-map'] ?? 'sync/scripts/catalog-preview-map.json');
+	const stylesPath = resolveRepoPath(repoRoot, 'styles.css');
+	const outDir = resolveRepoPath(repoRoot, values.out ?? 'docs/design-system-catalog');
+
+	// manifest — the 004 validator refuses an empty components array; the 005
+	// catalog contract explicitly accepts it (valid zero-component page), so the
+	// zero case is checked against the same shape contract directly.
+	const manifestInput = loadJsonFile(manifestPath);
+	if (isErr(manifestInput)) return failInput('missing-input', manifestInput.error.detail);
+	let manifest: Manifest;
+	let findings: readonly string[] = [];
+	const rawManifest = manifestInput.value;
+	const isZero = typeof rawManifest === 'object' && rawManifest !== null && !Array.isArray(rawManifest) && Array.isArray((rawManifest as Record<string, unknown>).components) && ((rawManifest as Record<string, unknown>).components as unknown[]).length === 0;
+	if (isZero) {
+		const raw = rawManifest as Record<string, unknown>;
+		if (raw.version !== MANIFEST_VERSION || !isIso8601(raw.updatedAt)) {
+			return failInput('invalid-manifest', 'invalid manifest: version must be "1" and updatedAt must be ISO-8601');
+		}
+		manifest = { version: '1', updatedAt: raw.updatedAt as string, components: [] };
+	} else {
+		const mv = validateManifest(rawManifest, { repoRoot, existingFiles: listFiles(repoRoot) });
+		if (!mv.ok || !mv.manifest) return failInput('invalid-manifest', `invalid manifest: ${mv.errors.map((e) => e.detail).join('; ')}`);
+		manifest = mv.manifest;
+		findings = mv.findings.map((f) => f.detail);
+	}
+
+	// state
+	const stateInput = loadJsonFile(statePath);
+	if (isErr(stateInput)) return failInput('missing-input', stateInput.error.detail);
+	const stateCheck = validateSyncState(stateInput.value);
+	if (!stateCheck.ok) return failInput('invalid-state', `invalid sync-state: ${values.state}`);
+
+	// preview-map
+	const mapInput = loadJsonFile(previewMapPath);
+	if (isErr(mapInput)) return failInput('missing-input', mapInput.error.detail);
+	const mapCheck = validatePreviewMap(mapInput.value);
+	if (!mapCheck.ok) return failInput('invalid-preview-map', `invalid preview-map: ${mapCheck.error}`);
+	for (const comp of manifest.components) {
+		if (!Object.prototype.hasOwnProperty.call(mapCheck.map, comp.id)) return failInput('invalid-preview-map', `invalid preview-map: missing entry for "${comp.id}"`);
+	}
+
+	// styles.css — the only fs read beyond the inputs
+	const stylesResult = readTextFile(stylesPath);
+	if (!stylesResult.ok) return failInput('missing-input', stylesResult.error.detail);
+
+	// optional session-side Figma metadata
+	let metadata: CatalogMetadata | null = null;
+	if (values.figma) {
+		const figmaPath = resolveRepoPath(repoRoot, values.figma);
+		const figmaInput = loadJsonFile(figmaPath);
+		if (isErr(figmaInput)) return failInput('missing-input', figmaInput.error.detail);
+		const metaCheck = validateMetadata(figmaInput.value);
+		if (!metaCheck) return failInput('invalid-metadata', `invalid Figma metadata: ${values.figma}`);
+		metadata = metaCheck;
+	}
+
+	const generatedAt = new Date().toISOString();
+	const page: CatalogPage = buildCatalogPage({
+		manifest,
+		metadata,
+		generatedAt,
+		manifestLabel: baseName(manifestPath),
+		stateLabel: baseName(statePath),
+		metadataLabel: values.figma ? baseName(resolveRepoPath(repoRoot, values.figma)) : null,
+		findings,
+	});
+	const html = renderPage(page, stylesResult.value);
+
+	// write atomically — the temp file and rename happen inside the output directory
+	try {
+		mkdirSync(outDir, { recursive: true });
+	} catch (e) {
+		return failWrite(e instanceof Error ? e.message : 'cannot create output directory');
+	}
+	const writeResult = writeAtomic(`${outDir}/index.html`, html);
+	if (isErr(writeResult)) {
+		return failWrite(writeResult.error.detail);
+	}
+
+	const out = {
+		status: 'ok',
+		out: values.out ?? 'docs/design-system-catalog',
+		entries: page.entries.length,
+		warnings: page.warnings.length,
+		staleCount: 0,
+		mismatchCount: 0,
+		unknownCount: 0,
+		previewErrors: 0,
+	};
+	emitJson(out);
+	return 0;
+}
+
+try {
+	process.exit(main());
+} catch (e) {
+	const msg = e instanceof Error ? e.message : 'unexpected error';
+	process.stderr.write(`${msg}\n`);
+	emitJson({ status: 'error', error: { code: 'internal', message: 'unexpected error' } });
+	process.exit(3);
+}
