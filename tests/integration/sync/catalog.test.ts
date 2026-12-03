@@ -187,3 +187,108 @@ describe('catalog CLI — zero-component manifest', () => {
 		expect(html).toContain('zero components');
 	});
 });
+
+// ---- T009: preview stage — real extracted markup, honest fallbacks ----
+describe('catalog CLI — preview stage (T010)', () => {
+	it('add-button renders its real button (onAddHierarchy + recorded link path)', () => {
+		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		const add = html.slice(html.indexOf('id="component-add-button"'), html.indexOf('id="component-button"'));
+		expect(add).toContain('<figure class="preview">');
+		expect(add).toContain('<button class="usm-add-btn"');
+	});
+
+	it('icon-frame and button both render honest preview-unavailable markers', () => {
+		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		const icon = html.slice(html.indexOf('id="component-icon-frame"'), html.indexOf('id="component-release-header"'));
+		expect(icon).toContain('data-state="preview-unavailable"');
+		expect(icon).not.toContain('<figure class="preview">');
+		const button = html.slice(html.indexOf('id="component-button"'));
+		expect(button).toContain('data-state="preview-unavailable"');
+		expect(button).not.toContain('<figure class="preview">');
+	});
+});
+
+describe('catalog CLI — preview stage (T009)', () => {
+	it('rendered components show real extracted markup; Button shows preview-unavailable with the Modal reason', () => {
+		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+
+		// story (renderable) — real extracted markup inside figure + figcaption
+		const story = html.slice(html.indexOf('id="component-story"'), html.indexOf('id="component-chips"'));
+		expect(story).toContain('<figure class="preview">');
+		expect(story).toContain('<figcaption>');
+		expect(story).toContain('<div class="usm-story-card"');
+		expect(story).toContain('state: default'); // honest context carried with the figure
+
+		// button (requires the Obsidian Modal runtime) — honest preview-unavailable marker
+		const button = html.slice(html.indexOf('id="component-button"'));
+		expect(button).toContain('preview-unavailable');
+		expect(button).toContain('Modal runtime');
+		expect(button).not.toContain('<figure class="preview">');
+	});
+
+	it('> cap matched variants → capped at inlineCap with a +N more marker', () => {
+		// synthetic preview-map: real map, story gets 5 sub-tree selectors; the
+		// 'card' selector resolves to the same sub-tree as the default variant and
+		// is deduplicated — 4 unique variants + default = 5, cap 4.
+		const real = JSON.parse(readFileSync(PREVIEW_MAP, 'utf8')) as Record<string, any>;
+		real.components.story.variantSelectors = {
+			handle: '.usm-dnd-handle',
+			header: '.usm-story-card-header',
+			footer: '.usm-story-card-footer',
+			chips: '.usm-story-card-chips',
+			card: '.usm-story-card', // identical to the default variant — must be deduped
+		};
+		const synMap = join(dir, 'syn-map.json');
+		writeFileSync(synMap, JSON.stringify(real));
+		const r = run(fixtureArgs(['--preview-map', synMap]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		const story = html.slice(html.indexOf('id="component-story"'), html.indexOf('id="component-chips"'));
+		expect(story).toContain('+1 more'); // 5 matched (default + 4 unique), cap 4
+		expect(story.match(/<figure class="preview">/g)).toHaveLength(4);
+	});
+
+	it('a throwing entry is contained — siblings still render, the entry shows preview-error', () => {
+		const real = JSON.parse(readFileSync(PREVIEW_MAP, 'utf8')) as Record<string, any>;
+		// broken fixture: attributes {} → createStoryCard throws (chips.setText(undefined.text))
+		real.components.story.fixture = {
+			kind: 'story-entry',
+			clock: '2026-01-01T00:00:00Z',
+			entry: { id: 'Broken.md::0', targetPath: 'Broken.md', title: 'Broken', isBroken: false, attributes: {} },
+		};
+		const synMap = join(dir, 'broken-map.json');
+		writeFileSync(synMap, JSON.stringify(real));
+		const r = run(fixtureArgs(['--preview-map', synMap]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		const story = html.slice(html.indexOf('id="component-story"'), html.indexOf('id="component-chips"'));
+		expect(story).toContain('data-state="preview-error"');
+		// sibling entry renders — a throwing entry must not stop the others
+		const chips = html.slice(html.indexOf('id="component-chips"'), html.indexOf('id="component-top-instance"'));
+		expect(chips).toContain('<figure class="preview">');
+	});
+
+	it('runner-bundle build failure → exit 3 + prior page intact', () => {
+		const r0 = run(fixtureArgs());
+		expect(r0.code).toBe(0);
+		const before = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+
+		const bad = spawnSync('node', [SCRIPT, ...fixtureArgs()], {
+			cwd: REPO,
+			encoding: 'utf8',
+			env: { ...process.env, TMPDIR: join(dir, 'does-not-exist-yet', 'sub') },
+		});
+		expect(bad.status).toBe(3);
+		const err = JSON.parse(bad.stdout);
+		expect(err.status).toBe('error');
+		expect(err.error.code).toBe('runner-bundle-failure');
+		// prior good page intact — the bundle failure never reached the write stage
+		expect(readFileSync(join(dir, 'out', 'index.html'), 'utf8')).toBe(before);
+	});
+});

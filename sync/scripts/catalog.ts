@@ -10,14 +10,20 @@
  * stderr carries progress notes only — stdout is one JSON summary (or one
  * JSON error object), never partial page content.
  *
- * The preview stage (US2 / T009) is intentionally not wired yet: the page
- * renders placeholder preview regions. The exit-3 path is a top-level catch-all
- * — the real runner-bundle build failure at generation time lands in T009.
+ * The preview stage (US2 / T009): the preview runner (sync/scripts/
+ * catalog-runner.ts) is bundled once per invocation (esbuild, temp dir outside
+ * the repo), then renders the recorded fixture per entry and the real extracted
+ * markup is embedded (or the honest fallback marker is). Per-entry failures are
+ * contained — never abort the other entries. An unrecoverable runner/bundle
+ * failure is NOT contained — the page is left untouched and generation exits 3.
  */
-import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { isErr } from '../domain/errors.ts';
 import { isIso8601, MANIFEST_VERSION, validateManifest, type Manifest } from '../domain/manifest.ts';
-import { buildCatalogPage, renderPage, type CatalogMetadata, type CatalogPage } from '../domain/catalog.ts';
+import { attachPreviews, buildCatalogPage, renderPage, type CatalogMetadata, type CatalogPage, type PreviewResult, type PreviewVariant } from '../domain/catalog.ts';
 import { emitJson, parseCliArgs } from '../lib/cli.ts';
 import { loadJsonFile, listFiles, readTextFile, resolveRepoRoot, resolveRepoPath, writeAtomic } from '../lib/io.ts';
 
@@ -56,7 +62,7 @@ function isFixtureShape(v: unknown): boolean {
 	return typeof v === 'object' && !Array.isArray(v);
 }
 
-function validatePreviewMap(raw: unknown): { ok: true; map: Record<string, unknown> } | { ok: false; error: string } {
+function validatePreviewMap(raw: unknown): { ok: true; map: Record<string, unknown>; defaultInlineCap: number; fallbackReason: string } | { ok: false; error: string } {
 	if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { ok: false, error: 'preview-map must be a JSON object' };
 	const map = raw as Record<string, unknown>;
 	if (map.defaultInlineCap !== undefined && (typeof map.defaultInlineCap !== 'number' || map.defaultInlineCap < 1 || map.defaultInlineCap > 4)) {
@@ -85,7 +91,12 @@ function validatePreviewMap(raw: unknown): { ok: true; map: Record<string, unkno
 		if (t.inlineCap !== undefined && (typeof t.inlineCap !== 'number' || t.inlineCap < 1 || t.inlineCap > 4)) return { ok: false, error: `components.${id}.inlineCap must be a number between 1 and 4` };
 		if (!isNonEmptyString(t.fallbackReason)) return { ok: false, error: `components.${id}.fallbackReason must be a non-empty string` };
 	}
-	return { ok: true, map: components };
+	return {
+		ok: true,
+		map: components,
+		defaultInlineCap: typeof map.defaultInlineCap === 'number' ? map.defaultInlineCap : 4,
+		fallbackReason: typeof map.fallbackReason === 'string' ? map.fallbackReason : 'no renderable target for this component',
+	};
 }
 
 function validateMetadata(raw: unknown): CatalogMetadata | null {
@@ -106,12 +117,127 @@ function baseName(p: string): string {
 	return parts[parts.length - 1] ?? p;
 }
 
+interface LoadedRunner {
+	renderPreview: (target: unknown, opts: { repoRoot: string }) => PreviewResult;
+	cleanup: () => void;
+}
+
+/**
+ * Bundle the preview runner once per invocation (esbuild, temp dir outside the
+ * repo) and import it as a module. Throws if the bundle cannot be built — the
+ * caller treats that as unrecoverable (exit 3, prior page untouched).
+ */
+async function loadRunner(repoRoot: string): Promise<LoadedRunner> {
+	const require = createRequire(join(repoRoot, 'package.json'));
+	const { build } = require('esbuild') as typeof import('esbuild');
+	const outDir = mkdtempSync(join(tmpdir(), 'usm-catalog-runner-'));
+	const outFile = join(outDir, 'catalog-runner.mjs');
+	try {
+		await build({
+			entryPoints: [join(repoRoot, 'sync/scripts/catalog-runner.ts')],
+			bundle: true,
+			platform: 'node',
+			format: 'esm',
+			target: 'node22',
+			alias: { obsidian: resolve(repoRoot, 'tests/helpers/obsidian-stub.ts') },
+			outfile: outFile,
+			external: ['jsdom'],
+			logLevel: 'silent',
+		});
+		const mod = await import(outFile);
+		return {
+			renderPreview: mod.renderPreview as LoadedRunner['renderPreview'],
+			cleanup: () => rmSync(outDir, { recursive: true, force: true }),
+		};
+	} catch (err) {
+		// The temp bundle is never left behind — even on import failure.
+		rmSync(outDir, { recursive: true, force: true });
+		throw new Error(`could not bundle the preview runner: ${err instanceof Error ? err.message : String(err)}`);
+	}
+}
+
+/** Honest unavailable fallback — never a fabricated preview. */
+function unavailablePreview(reason: string): PreviewResult {
+	return {
+		state: 'preview-unavailable',
+		nondeterministic: false,
+		markup: null,
+		reason,
+		error: null,
+		context: { variant: 'default', state: 'unspecified', theme: 'unspecified', locale: 'en', viewport: 'default' },
+		variants: [],
+	};
+}
+
+/**
+ * Resolve + render one entry's preview. Every failure mode is contained — the
+ * entry degrades to an honest marker and never aborts the others. The runner
+ * is never allowed to throw out of this function.
+ */
+function previewForEntry(
+	entryId: string,
+	components: Record<string, unknown>,
+	defaultInlineCap: number,
+	fallbackReason: string,
+	render: LoadedRunner['renderPreview'],
+	repoRoot: string,
+): PreviewResult {
+	const targetRaw = Object.prototype.hasOwnProperty.call(components, entryId)
+		? (components[entryId] as Record<string, unknown>)
+		: null;
+	// No target at all (metadata-only entry, missing map entry) — honest
+	// unavailable, never a fabricated preview; the runner itself handles
+	// targets that declare no renderable render (icon-frame / button).
+	if (targetRaw === null) {
+		return unavailablePreview('unmapped — no preview target (not a manifest component)');
+	}
+
+	const runnerTarget = {
+		module: typeof targetRaw!.module === 'string' ? targetRaw!.module : null,
+		export: typeof targetRaw!.export === 'string' ? targetRaw!.export : null,
+		fixture: typeof targetRaw!.fixture === 'object' && targetRaw!.fixture !== null && !Array.isArray(targetRaw!.fixture) ? (targetRaw!.fixture as Record<string, unknown>) : null,
+		extractor: typeof targetRaw!.extractor === 'string' ? targetRaw!.extractor : null,
+		variantSelectors: typeof targetRaw!.variantSelectors === 'object' && targetRaw!.variantSelectors !== null && !Array.isArray(targetRaw!.variantSelectors) ? (targetRaw!.variantSelectors as Record<string, string>) : {},
+		inlineCap: typeof targetRaw!.inlineCap === 'number' ? targetRaw!.inlineCap : defaultInlineCap,
+		fallbackReason: typeof targetRaw!.fallbackReason === 'string' ? targetRaw!.fallbackReason : fallbackReason,
+	};
+
+	let result: PreviewResult;
+	try {
+		result = render(runnerTarget, { repoRoot });
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : String(err);
+		result = {
+			state: 'preview-error',
+			nondeterministic: false,
+			markup: null,
+			reason: `renderer threw: ${msg}`,
+			error: msg,
+			context: { variant: 'default', state: 'unspecified', theme: 'unspecified', locale: 'en', viewport: 'default' },
+			variants: [],
+		};
+	}
+
+	// Inline cap: at most `inlineCap` variants (default variant included), the
+	// overflow is reported as an honest marker — never silently dropped.
+	const cap = typeof runnerTarget.inlineCap === 'number' ? Math.min(runnerTarget.inlineCap, 4) : 4;
+	const total = result.variants.length;
+	const shown = result.state === 'rendered' ? result.variants.slice(0, cap) : result.variants;
+	const hidden = total - shown.length;
+	if (hidden > 0) {
+		result = { ...result, variants: shown as PreviewVariant[], hiddenVariantCount: hidden };
+	} else {
+		result = { ...result, variants: shown as PreviewVariant[] };
+	}
+	return result;
+}
+
 function failWrite(detail: string): number {
 	emitJson({ status: 'error', error: { code: 'write-failure', message: detail } });
 	return 2;
 }
 
-function main(): number {
+async function main(): Promise<number> {
 	const { values, help } = parseCliArgs(process.argv.slice(2), ['--manifest', '--state', '--figma', '--preview-map', '--out']);
 	if (help) {
 		process.stdout.write(`${usage()}\n`);
@@ -188,7 +314,41 @@ function main(): number {
 		metadataLabel: values.figma ? baseName(resolveRepoPath(repoRoot, values.figma)) : null,
 		findings,
 	});
-	const html = renderPage(page, stylesResult.value);
+
+	// preview stage (US2) — bundled once, rendered per entry, contained per entry.
+	// A zero-component page has no entries to render and never touches the runner.
+	let finalPage = page;
+	let previewErrors = 0;
+	if (page.entries.length > 0) {
+		let loaded: LoadedRunner;
+		try {
+			loaded = await loadRunner(repoRoot);
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : 'could not bundle the preview runner';
+			process.stderr.write(`${msg}\n`);
+			emitJson({ status: 'error', error: { code: 'runner-bundle-failure', message: msg } });
+			return 3;
+		}
+		try {
+			const previewById = new Map<string, PreviewResult>();
+			for (const entry of page.entries) {
+				const result = previewForEntry(
+					entry.id,
+					mapCheck.map,
+					mapCheck.defaultInlineCap,
+					mapCheck.fallbackReason,
+					loaded.renderPreview,
+					repoRoot,
+				);
+				previewById.set(entry.id, result);
+				if (result.state === 'preview-error') previewErrors++;
+			}
+			finalPage = attachPreviews(page, previewById);
+		} finally {
+			loaded.cleanup();
+		}
+	}
+	const html = renderPage(finalPage, stylesResult.value);
 
 	// write atomically — the temp file and rename happen inside the output directory
 	try {
@@ -209,17 +369,17 @@ function main(): number {
 		staleCount: 0,
 		mismatchCount: 0,
 		unknownCount: 0,
-		previewErrors: 0,
+		previewErrors,
 	};
 	emitJson(out);
 	return 0;
 }
 
-try {
-	process.exit(main());
-} catch (e) {
-	const msg = e instanceof Error ? e.message : 'unexpected error';
-	process.stderr.write(`${msg}\n`);
-	emitJson({ status: 'error', error: { code: 'internal', message: 'unexpected error' } });
-	process.exit(3);
-}
+main()
+	.then((code) => process.exit(code))
+	.catch((e) => {
+		const msg = e instanceof Error ? e.message : 'unexpected error';
+		process.stderr.write(`${msg}\n`);
+		emitJson({ status: 'error', error: { code: 'internal', message: 'unexpected error' } });
+		process.exit(3);
+	});

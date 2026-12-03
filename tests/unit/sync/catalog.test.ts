@@ -10,9 +10,11 @@
 import { describe, expect, it } from 'vitest';
 import {
 	anchorFor,
+	attachPreviews,
 	buildCatalogPage,
 	escapeHtml,
 	type CatalogPage,
+	type PreviewResult,
 } from '../../../sync/domain/catalog.ts';
 import type { Manifest } from '../../../sync/domain/manifest.ts';
 import type { CatalogMetadata } from '../../../sync/domain/catalog.ts';
@@ -340,5 +342,79 @@ describe('buildCatalogPage — validator findings surfaced (review round 1)', ()
 		});
 		expect(page.warnings).toContain('missing-code-path: Story: no codePaths glob resolves');
 		expect(page.warnings).toContain('duplicate-node-id: 25:2036 shared by icon-frame');
+	});
+});
+
+// ---- T009: preview region (US2) — real extracted markup, honest fallbacks ----
+describe('renderPage — preview region (T009)', () => {
+	const CONTEXT = { variant: 'default', state: 'default', theme: 'unspecified', locale: 'en', viewport: 'default' };
+
+	function renderedPreview(overrides: Partial<PreviewResult> = {}): PreviewResult {
+		return {
+			state: 'rendered',
+			nondeterministic: false,
+			markup: '<div class="usm-story-card">Fixture Story</div>',
+			reason: null,
+			error: null,
+			context: CONTEXT,
+			variants: [{ variant: 'default', markup: '<div class="usm-story-card">Fixture Story</div>' }],
+			...overrides,
+		};
+	}
+
+	function pageWithPreview(preview: PreviewResult | null) {
+		const page = buildCatalogPage({ manifest: manifest([entry()]), generatedAt: FIXED_NOW });
+		if (preview === null) return page;
+		return attachPreviews(page, new Map([['story', preview]]));
+	}
+
+	it('rendered preview embeds the extracted markup inside a figure with a labeled figcaption', () => {
+		const html = renderPage(pageWithPreview(renderedPreview()), STYLES);
+		expect(html).toContain('<figure class="preview">');
+		expect(html).toContain('<figcaption>');
+		expect(html).toContain('<div class="usm-story-card">Fixture Story</div>');
+		expect(html).toContain('state: default'); // honest context carried with the figure
+	});
+
+	it('nondeterministic render carries the marker, never a reproducibility claim', () => {
+		const html = renderPage(pageWithPreview(renderedPreview({ nondeterministic: true })), STYLES);
+		expect(html).toContain('nondeterministic — never claimed reproducible');
+	});
+
+	it('fallback states render an explicit marker with a reason — never fabricated markup', () => {
+		const reason = 'Button is dialogs-based (Modal runtime)';
+		for (const state of ['preview-unavailable', 'preview-error', 'renders-nothing'] as const) {
+			const html = renderPage(pageWithPreview(renderedPreview({
+				state,
+				nondeterministic: false,
+				markup: null,
+				reason,
+				variants: [],
+			})), STYLES);
+			expect(html).toContain(`data-state="${state}"`);
+			expect(html).toContain('Button is dialogs-based');
+			expect(html).not.toContain('<figure class="preview">');
+		}
+	});
+
+	it('a hidden variant count is reported via a +N more marker', () => {
+		const html = renderPage(pageWithPreview(renderedPreview({ hiddenVariantCount: 2 })), STYLES);
+		expect(html).toContain('+2 more');
+	});
+
+	it('null preview renders the honest not-wired placeholder', () => {
+		const html = renderPage(pageWithPreview(null), STYLES);
+		expect(html).toContain('live preview: not wired');
+	});
+
+	it('attachPreviews leaves entries without a matching preview key untouched', () => {
+		const page = buildCatalogPage({ manifest: manifest([entry()]), generatedAt: FIXED_NOW });
+		const next = attachPreviews(page, new Map([['unknown', renderedPreview()]]));
+		expect(next.entries[0]?.preview).toBeNull();
+	});
+
+	it('hiddenVariantCount: 0 renders no +N more marker', () => {
+		const html = renderPage(pageWithPreview(renderedPreview({ hiddenVariantCount: 0 })), STYLES);
+		expect(html).not.toContain(' more<');
 	});
 });

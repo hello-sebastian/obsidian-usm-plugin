@@ -1,7 +1,7 @@
 {
   "defaultInlineCap": 4,
-  "fallbackReason": "preview-unavailable \u2014 no renderable target for this component",
-  "note": "variantSelectors intentionally empty pending T010 verification (provisional pairing; not a deliberate \"no variants\" decision). Entries with fixture: null (icon-frame, button) declare no renderable target.",
+  "fallbackReason": "no renderable target for this component",
+  "note": "T010 — verified against the real repo (all 9 components). Rendered (7): story, chips, top-instance, task-column, release-header, release, add-button. Honest preview-unavailable (2): icon-frame (no discrete icon-frame sub-tree — icons render via the obsidian setIcon helper as inline SVG, which the jsdom harness cannot render); button (dialogs-based, Modal runtime). All renders are nondeterministic:false (byte-identical across two renders). add-button renders its .usm-add-btn button shell; the setIcon-backed plus icon is a stubbed no-op under the harness, so the button shows no icon — the icon itself is not verifiable here and is honestly absent. variantSelectors intentionally empty: no component exposes a stable recorded variant selector beyond the default render (verified T010); the +N more marker in the page is exercised via synthetic fixtures (integration test).",
   "components": {
     "story": {
       "module": "src/ui/story-card.ts",
@@ -35,7 +35,7 @@
       "extractor": ".usm-story-card",
       "variantSelectors": {},
       "inlineCap": 4,
-      "fallbackReason": "preview-unavailable \u2014 story-card renderer failed or did not render"
+      "fallbackReason": "story-card renderer failed or did not render"
     },
     "chips": {
       "module": "src/ui/story-card.ts",
@@ -69,7 +69,7 @@
       "extractor": ".usm-story-card-chips",
       "variantSelectors": {},
       "inlineCap": 4,
-      "fallbackReason": "preview-unavailable \u2014 chips sub-tree failed or did not render"
+      "fallbackReason": "chips sub-tree failed or did not render"
     },
     "top-instance": {
       "module": "src/ui/board-renderer.ts",
@@ -94,7 +94,7 @@
           "Fixture Release"
         ],
         "cells": {
-          "fixture-activity::fixture-task::fixture-epic::fixture-release": [
+          "fixture activity::fixture task::fixture epic::fixture release": [
             {
               "id": "Fixture.md::0",
               "targetPath": "Fixture/Story.md",
@@ -130,7 +130,7 @@
       "extractor": ".usm-header-inner",
       "variantSelectors": {},
       "inlineCap": 4,
-      "fallbackReason": "preview-unavailable \u2014 board renderer failed or did not render the header"
+      "fallbackReason": "board renderer failed or did not render the header"
     },
     "task-column": {
       "module": "src/ui/board-renderer.ts",
@@ -155,7 +155,7 @@
           "Fixture Release"
         ],
         "cells": {
-          "fixture-activity::fixture-task::fixture-epic::fixture-release": [
+          "fixture activity::fixture task::fixture epic::fixture release": [
             {
               "id": "Fixture.md::0",
               "targetPath": "Fixture/Story.md",
@@ -191,7 +191,7 @@
       "extractor": ".usm-epic-column",
       "variantSelectors": {},
       "inlineCap": 4,
-      "fallbackReason": "preview-unavailable \u2014 board renderer failed or did not render the epic column"
+      "fallbackReason": "board renderer failed or did not render the epic column"
     },
     "icon-frame": {
       "module": "src/ui/board-renderer.ts",
@@ -200,7 +200,7 @@
       "extractor": null,
       "variantSelectors": {},
       "inlineCap": 4,
-      "fallbackReason": "preview-unavailable \u2014 no discrete icon-frame render target in the codebase (icons render via the obsidian setIcon helper as inline SVG; no extractable sub-tree)"
+      "fallbackReason": "no discrete icon-frame render target in the codebase (icons render via the obsidian setIcon helper as inline SVG; no extractable sub-tree)"
     },
     "release-header": {
       "module": "src/ui/board-renderer.ts",
@@ -225,7 +225,7 @@
           "Fixture Release"
         ],
         "cells": {
-          "fixture-activity::fixture-task::fixture-epic::fixture-release": [
+          "fixture activity::fixture task::fixture epic::fixture release": [
             {
               "id": "Fixture.md::0",
               "targetPath": "Fixture/Story.md",
@@ -261,7 +261,7 @@
       "extractor": ".usm-release-header",
       "variantSelectors": {},
       "inlineCap": 4,
-      "fallbackReason": "preview-unavailable \u2014 board renderer failed or did not render the release header"
+      "fallbackReason": "board renderer failed or did not render the release header"
     },
     "release": {
       "module": "src/ui/board-renderer.ts",
@@ -286,7 +286,7 @@
           "Fixture Release"
         ],
         "cells": {
-          "fixture-activity::fixture-task::fixture-epic::fixture-release": [
+          "fixture activity::fixture task::fixture epic::fixture release": [
             {
               "id": "Fixture.md::0",
               "targetPath": "Fixture/Story.md",
@@ -322,7 +322,7 @@
       "extractor": ".usm-release",
       "variantSelectors": {},
       "inlineCap": 4,
-      "fallbackReason": "preview-unavailable \u2014 board renderer failed or did not render the release section"
+      "fallbackReason": "board renderer failed or did not render the release section"
     },
     "add-button": {
       "module": "src/ui/board-renderer.ts",
@@ -347,7 +347,7 @@
           "Fixture Release"
         ],
         "cells": {
-          "fixture-activity::fixture-task::fixture-epic::fixture-release": [
+          "fixture activity::fixture task::fixture epic::fixture release": [
             {
               "id": "Fixture.md::0",
               "targetPath": "Fixture/Story.md",
@@ -372,7 +372,9 @@
             }
           ]
         },
-        "headerLinks": {},
+        "headerLinks": {
+          "activity:fixture activity": "Fixture/Activity.md"
+        },
         "unassigned": {
           "activity": false,
           "task": false,
@@ -383,7 +385,7 @@
       "extractor": ".usm-add-btn",
       "variantSelectors": {},
       "inlineCap": 4,
-      "fallbackReason": "preview-unavailable \u2014 board renderer failed or did not render the add button"
+      "fallbackReason": "board renderer failed or did not render the add button"
     },
     "button": {
       "module": "src/ui/dialogs.ts",
@@ -392,7 +394,7 @@
       "extractor": null,
       "variantSelectors": {},
       "inlineCap": 4,
-      "fallbackReason": "preview-unavailable \u2014 Button is dialogs-based (Modal runtime); cannot render under the jsdom preview harness"
+      "fallbackReason": "Button is dialogs-based (Modal runtime); cannot render under the jsdom preview harness"
     }
   }
 }

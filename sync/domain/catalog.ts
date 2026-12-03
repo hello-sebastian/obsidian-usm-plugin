@@ -55,6 +55,40 @@ export interface FigmaReference {
 
 export type CatalogEntryStatus = 'in-sync' | 'out-of-date' | 'unmapped' | 'unknown';
 
+/** Render context carried alongside a preview (E-6): recorded per render, never invented. */
+export interface PreviewContext {
+	readonly variant: string;
+	readonly state: string;
+	readonly theme: string;
+	readonly locale: string;
+	readonly viewport: string;
+}
+
+/** One inline preview variant (the default plus any recorded variant selectors that matched). */
+export interface PreviewVariant {
+	readonly variant: string;
+	readonly markup: string;
+}
+
+export type PreviewState = 'rendered' | 'preview-unavailable' | 'preview-error' | 'renders-nothing';
+
+/**
+ * What the preview stage produced for one entry (E-6). `markup` is the
+ * sanitized default-variant sub-tree — only ever set when `state === 'rendered'`.
+ * `hiddenVariantCount` counts matched variants dropped by the CLI's inline cap;
+ * absent or 0 means none were hidden (the page never drops silently).
+ */
+export interface PreviewResult {
+	readonly state: PreviewState;
+	readonly nondeterministic: boolean;
+	readonly markup: string | null;
+	readonly reason: string | null;
+	readonly error: string | null;
+	readonly context: PreviewContext;
+	readonly variants: readonly PreviewVariant[];
+	readonly hiddenVariantCount?: number;
+}
+
 export interface CatalogEntry {
 	readonly id: string;
 	readonly name: string;
@@ -66,6 +100,8 @@ export interface CatalogEntry {
 	readonly figmaReference: FigmaReference;
 	readonly warnings: readonly string[];
 	readonly order: number;
+	/** Attached by the CLI after rendering; null until then. */
+	readonly preview: PreviewResult | null;
 }
 
 export interface CatalogHeader {
@@ -192,6 +228,7 @@ function entryOf(c: ComponentEntry, order: number, metadata: CatalogMetadata | n
 		figmaReference: reference,
 		warnings: entryWarnings(c),
 		order,
+		preview: null,
 	};
 }
 
@@ -207,6 +244,7 @@ function metadataOnlyEntry(comp: CatalogMetadataComponent, order: number, metada
 		figmaReference: figmaReferenceFor(comp.nodeId, metadata),
 		warnings: entryWarnings(null),
 		order,
+		preview: null,
 	};
 }
 
@@ -214,6 +252,24 @@ function metadataOnlyEntry(comp: CatalogMetadataComponent, order: number, metada
  * Build the page model. Entries: well-mapped manifest entries in manifest
  * order; code-only (null-nodeId) + metadata-only entries appended sorted by id.
  */
+/**
+ * Attach preview results to entries (pure — never mutates, never fetches).
+ * Entries without a matching preview key keep their null preview (the skeleton
+ * state); the CLI never silently drops a rendered preview.
+ */
+export function attachPreviews(
+	page: CatalogPage,
+	previews: ReadonlyMap<string, PreviewResult>,
+): CatalogPage {
+	return {
+		...page,
+		entries: page.entries.map((e) => {
+			const preview = previews.get(e.id);
+			return preview === undefined ? e : { ...e, preview };
+		}),
+	};
+}
+
 export function buildCatalogPage(input: CatalogPageInput): CatalogPage {
 	const { manifest, metadata = null, generatedAt } = input;
 	const metaMap = metadataByNodeId(metadata);
@@ -327,6 +383,13 @@ th { color: var(--catalog-muted); font-weight: 600; }
 .code-location code { background: rgba(127,127,127,0.12); padding: 1px 5px; border-radius: 4px; font-size: 0.85rem; }
 .figma-ref a { color: var(--catalog-accent); }
 .placeholder { color: var(--catalog-muted); font-style: italic; border: 1px dashed var(--catalog-border); border-radius: 6px; padding: 12px; margin: 8px 0; }
+.preview { margin: 8px 0; border: 1px solid var(--catalog-border); border-radius: 8px; overflow: hidden; }
+.preview figcaption { padding: 6px 12px; font-size: 0.8rem; color: var(--catalog-muted); background: var(--catalog-bg); border-bottom: 1px solid var(--catalog-border); }
+.preview-frame { padding: 16px; overflow-x: auto; }
+.preview-fallback { border: 1px dashed var(--catalog-border); border-radius: 8px; padding: 12px; margin: 8px 0; color: var(--catalog-muted); }
+.preview-fallback p { margin: 0; }
+.preview-marker { border: 1px solid var(--catalog-accent); border-radius: 6px; color: var(--catalog-fg); padding: 8px 12px; margin: 8px 0; font-size: 0.85rem; }
+.more-variants { color: var(--catalog-muted); font-size: 0.85rem; margin: 8px 0; }
 .warnings { font-size: 0.85rem; }
 .warnings li { color: var(--catalog-fg); }
 .zero-components { text-align: center; color: var(--catalog-muted); border: 1px dashed var(--catalog-border); border-radius: 8px; padding: 32px; margin: 16px 0; }
@@ -359,11 +422,40 @@ function renderWarnings(warnings: readonly string[]): string {
 	return `<ul class="warnings">${warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul>`;
 }
 
+/**
+ * Render the live-preview region (US2). A rendered preview is a `<figure>` per
+ * shown variant with a `<figcaption>` carrying the honest alt-label context
+ * (variant + state + theme + locale + viewport); a `nondeterministic` marker
+ * is shown whenever the render could not be made reproducible — never claimed
+ * reproducible. Every non-rendered state renders an explicit marker with its
+ * reason — never a fabricated image.
+ */
+function renderPreviewRegion(preview: PreviewResult | null): string {
+	if (preview === null) {
+		return '<h3>live preview</h3>\n<div class="placeholder">live preview: not wired</div>';
+	}
+	if (preview.state !== 'rendered' || preview.variants.length === 0) {
+		const reason = preview.reason ?? 'no reason recorded';
+		const detail = preview.error ? ` — ${escapeHtml(preview.error)}` : '';
+		return `<h3>live preview</h3>\n<div class="preview-fallback" data-state="${escapeHtml(preview.state)}">\n<p>${escapeHtml(preview.state)} — ${escapeHtml(reason)}${detail}</p>\n</div>`;
+	}
+	const marker = preview.nondeterministic
+		? '<p class="preview-marker">nondeterministic — never claimed reproducible</p>\n'
+		: '';
+	const figures = preview.variants
+		.map(
+			(v) => `<figure class="preview">\n<figcaption>${escapeHtml(v.variant)} · state: ${escapeHtml(preview.context.state)} · theme: ${escapeHtml(preview.context.theme)} · locale: ${escapeHtml(preview.context.locale)} · viewport: ${escapeHtml(preview.context.viewport)}</figcaption>\n<div class="preview-frame">${v.markup}</div>\n</figure>`,
+		)
+		.join('\n');
+	const hidden = preview.hiddenVariantCount ?? 0;
+	const more = hidden > 0 ? `\n<p class="more-variants">+${hidden} more</p>` : '';
+	return `<h3>live preview</h3>\n${marker}${figures}${more}`;
+}
+
 function renderSection(entry: CatalogEntry): string {
 	return `<section id="${escapeHtml(anchorFor(entry.id))}" data-anchor="${escapeHtml(anchorFor(entry.id))}" data-component-id="${escapeHtml(entry.id)}" data-status="${escapeHtml(entry.status)}" data-verdict="unknown">
 ${renderEntryHeader(entry)}
-<h3>live preview</h3>
-<div class="placeholder">live preview: not wired (US2 — Phase 4)</div>
+${renderPreviewRegion(entry.preview)}
 <h3>parameter comparison</h3>
 <div class="placeholder">parameter comparison: not wired (US3 — Phase 5)</div>
 <h3>screenshot</h3>
