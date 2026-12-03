@@ -6,7 +6,8 @@
  * T009 re-specifies the test — the CLI wires that path as a catch-all now.
  */
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, cpSync, existsSync, statSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, cpSync, existsSync, statSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -708,3 +709,235 @@ function syntheticFixture(opts: { stale?: boolean } = {}): { manifestPath: strin
 	return { manifestPath, statePath, metadataPath, previewMapPath };
 }
 
+
+// ---- T018: degradation + isolation gate (US6) ----
+describe('catalog CLI — degradation + isolation gate (US6 / T018)', () => {
+	const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+
+	function entrySection(html: string, componentId: string): string {
+		const start = html.indexOf(`id="component-${componentId}"`);
+		expect(start).toBeGreaterThan(-1);
+		const end = html.indexOf('id="component-', start + 1);
+		return html.slice(start, end === -1 ? html.length : end);
+	}
+
+	it('hostile session-side metadata is escaped, never executable, no external assets — XSS grep, zero hits', () => {
+		// Session-side metadata is untrusted input — a hostile component name must be
+		// escaped in every rendered region and never produce an executable construct.
+		const hostile = join(dir, 'hostile-meta.json');
+		writeFileSync(hostile, JSON.stringify({
+			fileKey: 'AAAAAAAAAAAAAAAAAAAAAA',
+			nodeId: '200:101',
+			components: [
+				// Both components are metadata-only (unmapped nodeIds) — a manifest-mapped
+				// component renders the manifest name and would silently discard the hostile
+				// session name, leaving the on*= assertion inert. These names MUST reach the page.
+				{ nodeId: '200:999', name: '<img src=x onerror=alert(1)>', kind: 'unknown' },
+				{ nodeId: '200:1000', name: '</title><script>alert(1)</script>', kind: 'unknown' },
+			],
+		}));
+		const r = run(fixtureArgs(['--figma', hostile]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		expect(html).not.toMatch(/<script/i);
+		expect(html).not.toMatch(/<iframe/i);
+		// Event-handler attributes may never appear inside a real tag — the string
+		// "onerror=" may exist only inside escaped text (e.g. &lt;img onerror=...&gt;).
+		const tags = html.match(/<[^>]+>/g) ?? [];
+		expect(tags.length).toBeGreaterThan(0);
+		for (const tag of tags) {
+			expect(tag).not.toMatch(/\son[a-z]+\s*=/i);
+		}
+		expect(html).not.toMatch(/javascript:/i);
+		expect(html).not.toMatch(/<link[\s>]/i); // no external stylesheet / font / asset
+		expect(html).not.toMatch(/@import/i);
+		for (const img of html.match(/<img[^>]*>/g) ?? []) {
+			// the only <img> that may ever exist is the local, skill-refreshed screenshot
+			expect(img.toLowerCase()).not.toContain('src="http');
+		}
+		// links are informational only: anchors and the deliberate figma devModeUrls
+		for (const m of html.match(/href="([^"]+)"/g) ?? []) {
+			const href = m.slice(6, -1);
+			expect(href.startsWith('#') || href.startsWith('https://www.figma.com/')).toBe(true);
+		}
+		// the hostile names are escaped, never executable — and present, so the
+		// assertions above are actually exercised (not vacuous)
+		expect(html).not.toContain('<script>alert(1)</script>');
+		expect(html).toContain('&lt;script&gt;');
+		expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+		// only the two generator-owned <style> blocks (chrome + inlined plugin styles.css)
+		expect((html.match(/<style/g) ?? []).length).toBe(2);
+	});
+
+	it('one bad source (corrupt story screenshot) → page still valid, sibling entries render, never a broken <img>', () => {
+		const outDir = join(dir, 'out');
+		mkdirSync(join(outDir, 'screenshots'), { recursive: true });
+		writeFileSync(join(outDir, 'screenshots', 'story.png'), 'not a png');
+		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+		// every entry still renders — one bad source never aborts the others (FR-053)
+		for (const id of ['story', 'chips', 'top-instance', 'task-column', 'icon-frame', 'release-header', 'release', 'add-button', 'button']) {
+			expect(html).toContain(`id="component-${id}"`);
+		}
+		const story = entrySection(html, 'story');
+		expect(story).toContain('screenshot-failed');
+		expect(story).not.toContain('<img');
+		// a sibling entry with no screenshot on disk is missing, not failed, not aborted
+		expect(entrySection(html, 'chips')).toContain('screenshot-missing');
+	});
+
+	it('styles.css unreadable at file level → exit 1, no page write (same code path as missing)', () => {
+		// A directory where the file is expected — readFileSync throws (EISDIR), no chmod games
+		// (chmod is not effective for some CI/root environments).
+		const cwd = join(dir, 'styles-dir-cwd');
+		mkdirSync(join(cwd, 'styles.css'), { recursive: true });
+		const r = run([
+			'--manifest', FIXTURE_MANIFEST,
+			'--state', FIXTURE_STATE,
+			'--preview-map', PREVIEW_MAP,
+			'--out', join(cwd, 'out'),
+		], cwd);
+		expect(r.code).toBe(1);
+		expect(existsSync(join(cwd, 'out', 'index.html'))).toBe(false);
+	});
+
+	it('wrong-type Figma metadata (components is not an array) → exit 1, no page write', () => {
+		const bad = join(dir, 'wrong-type-meta.json');
+		writeFileSync(bad, JSON.stringify({ fileKey: 'AAAAAAAAAAAAAAAAAAAAAA', nodeId: '200:101', components: 'not-an-array' }));
+		const r = run([
+			'--manifest', FIXTURE_MANIFEST,
+			'--state', FIXTURE_STATE,
+			'--preview-map', PREVIEW_MAP,
+			'--figma', bad,
+			'--out', join(dir, 'out'),
+		]);
+		expect(r.code).toBe(1);
+		expect(existsSync(join(dir, 'out', 'index.html'))).toBe(false);
+	});
+
+	it('structural accessibility: semantic structure + keyboard-navigable anchors + alt on every screenshot <img>', () => {
+		const outDir = join(dir, 'out');
+		mkdirSync(join(outDir, 'screenshots'), { recursive: true });
+		writeFileSync(join(outDir, 'screenshots', 'story.png'), PNG_BYTES);
+		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+		// semantic structure
+		expect(html).toContain('<header');
+		expect(html).toContain('<nav');
+		expect(html).toContain('<main');
+		expect(html).toContain('<time');
+		expect(html).toContain('lang="en"');
+		// keyboard-navigable anchors: nav links and section ids resolve
+		for (const id of ['story', 'chips', 'top-instance', 'task-column', 'icon-frame', 'release-header', 'release', 'add-button', 'button']) {
+			expect(html).toContain(`<a href="#component-${id}">`);
+			expect(html).toContain(`<section id="component-${id}"`);
+		}
+		// alt text on every referenced screenshot — never a silent image
+		const imgs = html.match(/<img[^>]*>/g) ?? [];
+		expect(imgs.length).toBeGreaterThan(0);
+		for (const img of imgs) {
+			expect(img).toMatch(/alt="[^"]+"/);
+		}
+		// no scripts — the page reads offline and needs no JS
+		expect(html).not.toMatch(/<script/i);
+		// NOTE: keyboard/visual/theme-respecting checks are manual (quickstart Scenario G) —
+		// they are not green by default and are not asserted here.
+	});
+});
+
+// ---- T019: determinism + idempotence gate (US6) ----
+describe('catalog CLI — determinism + idempotence gate (US6 / T019)', () => {
+	const generatorOutDir = (name: string): string => join(dir, name);
+
+	function normalize(html: string): string {
+		// The single isolated volatile region — the header generated-at (only the two
+		// header regions carrying it). Everything else must stay byte-identical.
+		return html
+			.replace(/<meta name="generated-at" content="[^"]*">/g, '<meta name="generated-at" content="<GENERATED-AT>">')
+			.replace(/(<p class="generated-at">generated <time datetime=")[^"]*(">)[^<]*(<\/time><\/p>)/g, '$1<GENERATED-AT>$2<GENERATED-AT>$3');
+	}
+
+	it('double run on identical inputs → byte-identical output except the single generated-at region', () => {
+		const out1 = generatorOutDir('out-a');
+		const out2 = generatorOutDir('out-b');
+		const r1 = run(fixtureArgs(['--out', out1, '--figma', FIXTURE_METADATA]));
+		const r2 = run(fixtureArgs(['--out', out2, '--figma', FIXTURE_METADATA]));
+		expect(r1.code).toBe(0);
+		expect(r2.code).toBe(0);
+		const html1 = readFileSync(join(out1, 'index.html'), 'utf8');
+		const html2 = readFileSync(join(out2, 'index.html'), 'utf8');
+		expect(normalize(html1)).toBe(normalize(html2));
+	});
+
+	function hashFile(path: string): string {
+		return createHash('sha256').update(readFileSync(path)).digest('hex');
+	}
+
+	function walk(dirPath: string): string[] {
+		const files: string[] = [];
+		for (const entry of readdirSync(dirPath, { withFileTypes: true })) {
+			const full = join(dirPath, entry.name);
+			// A symlink would silently escape the fingerprint — refuse it instead.
+			if (entry.isSymbolicLink()) throw new Error(`src/ must not contain symlinks: ${full}`);
+			if (entry.isDirectory()) files.push(...walk(full));
+			else if (entry.isFile()) files.push(full);
+		}
+		return files;
+	}
+
+	function sourceFingerprint(): string {
+		const parts = [
+			`manifest:${hashFile(FIXTURE_MANIFEST)}`,
+			`state:${hashFile(FIXTURE_STATE)}`,
+			`styles:${hashFile(join(REPO, 'styles.css'))}`,
+		];
+		for (const f of walk(join(REPO, 'src')).sort()) {
+			parts.push(`${f.slice(REPO.length)}:${hashFile(f)}`);
+		}
+		return parts.join('\n');
+	}
+
+	it('sources unchanged after generation (manifest/state/styles.css/src/), git status unchanged, no other docs/ file touched', () => {
+		const gitStatus = (): string => {
+			const r = spawnSync('git', ['status', '--porcelain'], { cwd: REPO, encoding: 'utf8' });
+			return r.stdout.trim();
+		};
+		const before = gitStatus();
+		const fingerprintBefore = sourceFingerprint();
+		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+		expect(r.code).toBe(0);
+		expect(sourceFingerprint()).toBe(fingerprintBefore);
+		expect(gitStatus()).toBe(before);
+		expect(existsSync(join(REPO, 'docs', 'design-system-catalog'))).toBe(false);
+	});
+
+	it('no plugin import of sync/ (or the catalog) anywhere in src/ — grep rule', () => {
+		const r = spawnSync('grep', ['-rE', "from ['\"].*sync/", 'src/'], { cwd: REPO, encoding: 'utf8' });
+		expect(r.status).toBe(1); // exit 1 = zero matches — never a match, never an error
+	});
+
+	it('no npm run entry for the catalog in package.json — grep rule', () => {
+		const pkgRaw = readFileSync(join(REPO, 'package.json'), 'utf8');
+		expect(pkgRaw).not.toMatch(/catalog/);
+		const scripts = (JSON.parse(pkgRaw) as { scripts?: Record<string, string> }).scripts ?? {};
+		expect(Object.keys(scripts).some((k) => /catalog/i.test(k))).toBe(false);
+	});
+
+	it('zero-component manifest → exit 0 + valid page, re-verified as part of this gate', () => {
+		const zero = join(dir, 'zero-gate.json');
+		writeFileSync(zero, JSON.stringify({ version: '1', updatedAt: '2026-01-01T00:00:00.000Z', components: [] }));
+		const r = run([
+			'--manifest', zero,
+			'--state', FIXTURE_STATE,
+			'--preview-map', PREVIEW_MAP,
+			'--out', join(dir, 'out-zero-gate'),
+		]);
+		expect(r.code).toBe(0);
+		const out = JSON.parse(r.stdout);
+		expect(out.entries).toBe(0);
+		const html = readFileSync(join(dir, 'out-zero-gate', 'index.html'), 'utf8');
+		expect(html).toContain('zero components');
+	});
+});
