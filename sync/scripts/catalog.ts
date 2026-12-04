@@ -23,7 +23,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isErr } from '../domain/errors.ts';
 import { hashManifest, isIso8601, MANIFEST_VERSION, validateManifest, type Manifest } from '../domain/manifest.ts';
-import { attachComparison, attachPreviews, attachScreenshots, attachSync, buildCatalogPage, buildScreenshotRef, buildSyncEntryView, compareParameters, derivedScreenshotPath, extractCodeStyles, renderPage, SKELETON_NOT_VERIFIED, type CatalogMetadata, type CatalogPage, type FigmaParameterInput, type ParameterVerdict, type PreviewResult, type PreviewVariant, type ScreenshotFileCheck, type ScreenshotRef, type SyncEntryView } from '../domain/catalog.ts';
+import { attachComparison, attachPreviews, attachScreenshots, attachSync, buildCatalogPage, buildScreenshotRef, buildSyncEntryView, compareParameters, derivedScreenshotPath, extractCodeStyles, renderPage, SKELETON_NOT_VERIFIED, type CatalogMetadata, type CatalogPage, type FigmaParameterInput, type ParameterVerdict, type PreviewResult, type ScreenshotFileCheck, type ScreenshotRef, type SyncEntryView } from '../domain/catalog.ts';
 import { computeDrift, type DriftComponent, type FigmaComponent, type FigmaNested, type FigmaMetadata, type SyncState, type SyncStateComponent } from '../domain/drift.ts';
 import { emitJson, parseCliArgs } from '../lib/cli.ts';
 import { loadJsonFile, listFiles, readBinaryFile, readTextFile, resolveRepoRoot, resolveRepoPath, writeAtomic } from '../lib/io.ts';
@@ -365,9 +365,10 @@ async function loadRunner(repoRoot: string): Promise<LoadedRunner> {
 			external: ['jsdom'],
 			logLevel: 'silent',
 		});
-		const mod = await import(outFile);
+		// eslint-disable-next-line no-unsanitized/method -- esbuild-built bundle in a temp dir outside the repo; never user-supplied
+		const mod = await import(outFile) as { renderPreview: LoadedRunner['renderPreview'] };
 		return {
-			renderPreview: mod.renderPreview as LoadedRunner['renderPreview'],
+			renderPreview: mod.renderPreview,
 			cleanup: () => rmSync(outDir, { recursive: true, force: true }),
 		};
 	} catch (err) {
@@ -414,13 +415,13 @@ function previewForEntry(
 	}
 
 	const runnerTarget = {
-		module: typeof targetRaw!.module === 'string' ? targetRaw!.module : null,
-		export: typeof targetRaw!.export === 'string' ? targetRaw!.export : null,
-		fixture: typeof targetRaw!.fixture === 'object' && targetRaw!.fixture !== null && !Array.isArray(targetRaw!.fixture) ? (targetRaw!.fixture as Record<string, unknown>) : null,
-		extractor: typeof targetRaw!.extractor === 'string' ? targetRaw!.extractor : null,
-		variantSelectors: typeof targetRaw!.variantSelectors === 'object' && targetRaw!.variantSelectors !== null && !Array.isArray(targetRaw!.variantSelectors) ? (targetRaw!.variantSelectors as Record<string, string>) : {},
-		inlineCap: typeof targetRaw!.inlineCap === 'number' ? targetRaw!.inlineCap : defaultInlineCap,
-		fallbackReason: typeof targetRaw!.fallbackReason === 'string' ? targetRaw!.fallbackReason : fallbackReason,
+		module: typeof targetRaw.module === 'string' ? targetRaw.module : null,
+		export: typeof targetRaw.export === 'string' ? targetRaw.export : null,
+		fixture: typeof targetRaw.fixture === 'object' && targetRaw.fixture !== null && !Array.isArray(targetRaw.fixture) ? (targetRaw.fixture as Record<string, unknown>) : null,
+		extractor: typeof targetRaw.extractor === 'string' ? targetRaw.extractor : null,
+		variantSelectors: typeof targetRaw.variantSelectors === 'object' && targetRaw.variantSelectors !== null && !Array.isArray(targetRaw.variantSelectors) ? (targetRaw.variantSelectors as Record<string, string>) : {},
+		inlineCap: typeof targetRaw.inlineCap === 'number' ? targetRaw.inlineCap : defaultInlineCap,
+		fallbackReason: typeof targetRaw.fallbackReason === 'string' ? targetRaw.fallbackReason : fallbackReason,
 	};
 
 	let result: PreviewResult;
@@ -446,9 +447,9 @@ function previewForEntry(
 	const shown = result.state === 'rendered' ? result.variants.slice(0, cap) : result.variants;
 	const hidden = total - shown.length;
 	if (hidden > 0) {
-		result = { ...result, variants: shown as PreviewVariant[], hiddenVariantCount: hidden };
+		result = { ...result, variants: shown, hiddenVariantCount: hidden };
 	} else {
-		result = { ...result, variants: shown as PreviewVariant[] };
+		result = { ...result, variants: shown };
 	}
 	return result;
 }
@@ -487,7 +488,7 @@ async function main(): Promise<number> {
 		if (raw.version !== MANIFEST_VERSION || !isIso8601(raw.updatedAt)) {
 			return failInput('invalid-manifest', 'invalid manifest: version must be "1" and updatedAt must be ISO-8601');
 		}
-		manifest = { version: '1', updatedAt: raw.updatedAt as string, components: [] };
+		manifest = { version: '1', updatedAt: raw.updatedAt, components: [] };
 	} else {
 		const mv = validateManifest(rawManifest, { repoRoot, existingFiles: listFiles(repoRoot) });
 		if (!mv.ok || !mv.manifest) return failInput('invalid-manifest', `invalid manifest: ${mv.errors.map((e) => e.detail).join('; ')}`);

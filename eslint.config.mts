@@ -47,6 +47,30 @@ export default defineConfig(
 		files: ['tests/**/*.ts'],
 		rules: {
 			'obsidianmd/no-static-styles-assignment': 'off',
+			// Tests exercise duck-typed mocks (vi.fn() stubs, JSON-typed
+			// CLI output) whose shape is not declared ahead of time; the
+			// type-boundary rules flag that pattern as errors, so they are
+			// off here. Production code keeps them on.
+			'@typescript-eslint/no-unsafe-member-access': 'off',
+			'@typescript-eslint/no-unsafe-assignment': 'off',
+			'@typescript-eslint/no-unsafe-call': 'off',
+			'@typescript-eslint/no-unsafe-argument': 'off',
+			'@typescript-eslint/no-unnecessary-type-assertion': 'off',
+			'@typescript-eslint/unbound-method': 'off',
+		},
+	},
+	{
+		// catalog-runner.ts is the deliberately untyped jsdom harness: it
+		// installs a fake window/document on globalThis and drives
+		// untrusted fixture code through it. No declared type can describe
+		// that honestly, so the type-boundary rules stay off for this file
+		// only. It is Node-side tooling — the plugin never imports it.
+		files: ['sync/scripts/catalog-runner.ts'],
+		rules: {
+			'@typescript-eslint/no-unsafe-member-access': 'off',
+			'@typescript-eslint/no-unsafe-assignment': 'off',
+			'@typescript-eslint/no-unsafe-call': 'off',
+			'@typescript-eslint/no-unsafe-argument': 'off',
 		},
 	},
 );

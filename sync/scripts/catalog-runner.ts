@@ -96,9 +96,9 @@ export function sanitizeElement(el: Element): void {
 			node.remove();
 		}
 	}
-	const nodes: Element[] = [el as Element];
+	const nodes: Element[] = [el];
 	for (const node of Array.from(el.querySelectorAll('*'))) {
-		nodes.push(node as Element);
+		nodes.push(node);
 	}
 	for (const node of nodes) {
 		for (const attr of Array.from(node.attributes)) {
@@ -216,7 +216,7 @@ function renderFixture(
 		restore = installJsdomGlobals(win);
 		ensurePatched(win);
 
-		const kind = String(fixture.kind ?? '');
+		const kind = typeof fixture.kind === 'string' ? fixture.kind : '';
 		const container = win.document.createElement('div');
 		win.document.body.appendChild(container);
 
@@ -265,7 +265,7 @@ function renderFixture(
 }
 
 function defaultContext(fixture: Record<string, unknown>): PreviewResult['context'] {
-	const kind = String(fixture.kind ?? '');
+	const kind = typeof fixture.kind === 'string' ? fixture.kind : '';
 	let state = 'default';
 	if (kind === 'story-entry') {
 		const entry = fixture.entry as any;

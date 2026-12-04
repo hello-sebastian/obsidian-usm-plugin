@@ -14,8 +14,8 @@
  * the canonical entries, sorted by id, each labeled with its discovered
  * status — never merged, never silently reordered.
  */
-import type { ComponentEntry, Duplicate, Manifest, VariantCoverage } from './manifest.ts';
-import type { DriftComponent, SyncStateComponent } from './drift.ts';
+import type { ComponentEntry, Manifest, VariantCoverage } from './manifest.ts';
+import { devModeUrlFor, type DriftComponent, type SyncStateComponent } from './drift.ts';
 
 /** Stable anchor for an entry — never derived from the display name. */
 export function anchorFor(id: string): string {
@@ -206,11 +206,8 @@ const VOCABULARY = [
 
 export const SKELETON_NOT_VERIFIED = [
 	'no Figma fetch — metadata enters session-side only',
+	'preview theme — Obsidian variables shimmed by the catalog with approximate default values (see docs/catalog.md)',
 ] as const;
-
-function devModeUrlFor(fileKey: string, nodeId: string): string {
-	return `https://www.figma.com/design/${fileKey}?node-id=${nodeId.replace(/:/g, '-')}`;
-}
 
 function metadataByNodeId(metadata: CatalogMetadata | null | undefined): Map<string, CatalogMetadataComponent> {
 	const map = new Map<string, CatalogMetadataComponent>();
@@ -599,7 +596,13 @@ function isStrictIsoDate(raw: string): boolean {
 const INVALID_RAW = (raw: unknown): string => {
 	if (raw === null || raw === undefined) return '';
 	if (typeof raw === 'string') return raw;
-	return String(raw);
+	try {
+		const s = JSON.stringify(raw);
+		// JSON.stringify returns undefined (not throws) for functions/symbols.
+		return s === undefined ? '[unserializable]' : s;
+	} catch {
+		return '[unserializable]';
+	}
 };
 
 export function buildSyncEntryView(input: SyncEntryInput): SyncEntryView {
@@ -1565,8 +1568,8 @@ export function compareParameters(
 		if (codeTokenName || figmaTokenName) {
 			const tokenSide = codeTokenName
 				? { name: codeTokenName, resolved: codeResolved, raw: codeValue, side: 'code' }
-				: { name: figmaTokenName!, resolved: figmaResolved, raw: figmaValue!, side: 'figma' };
-			const otherRaw = codeTokenName ? figmaValue! : codeValue!;
+				: { name: figmaTokenName, resolved: figmaResolved, raw: figmaValue, side: 'figma' };
+			const otherRaw = codeTokenName ? figmaValue : codeValue;
 			if (tokenSide.resolved === null) {
 				out.push({
 					name,
@@ -1645,7 +1648,6 @@ export function componentVerdict(verdicts: readonly ParameterVerdict[]): Paramet
 
 export function buildCatalogPage(input: CatalogPageInput): CatalogPage {
 	const { manifest, metadata = null, generatedAt } = input;
-	const metaMap = metadataByNodeId(metadata);
 	const manifestNodeIds = new Set(manifest.components.filter((c) => c.figmaNodeId !== null).map((c) => c.figmaNodeId as string));
 
 	const canonical = manifest.components.filter((c) => c.figmaNodeId !== null);
@@ -1706,7 +1708,18 @@ export function buildCatalogPage(input: CatalogPageInput): CatalogPage {
 
 // ---- T006: HTML generation (pure; styles.css inlined verbatim) ----
 
-/** The generator-owned chrome <style> block — the plugin's real styles are inlined verbatim below it. */
+/**
+ * The generator-owned chrome <style> block — the plugin's real styles are inlined verbatim below it.
+ *
+ * styles.css is built on Obsidian's runtime CSS variables (e.g. --background-primary,
+ * --interactive-accent, --size-4-*), which are undefined in a standalone page — every var()
+ * reference would be invalid at computed-value time and the preview would render as bare
+ * text. The chrome therefore defines a documented shim of those variables with approximate
+ * Obsidian default values (light + dark). This is NOT a pixel-perfect Obsidian render; it is
+ * the honest "render the real markup + real plugin CSS with a documented default theme" path.
+ * The shim is noted in the page header and in docs/catalog.md. It never defines --usm-*
+ * (runtime properties the renderer sets inline) or Figma-derived values.
+ */
 export const CHROME_STYLE = `:root {
 	color-scheme: light dark;
 	--catalog-bg: white;
@@ -1714,6 +1727,28 @@ export const CHROME_STYLE = `:root {
 	--catalog-border: #d8d8d8;
 	--catalog-muted: #6b6b6b;
 	--catalog-accent: #0066cc;
+	--background-primary: #ffffff;
+	--background-primary-alt: #fafafa;
+	--background-secondary: #f5f5f5;
+	--background-modifier-border: #e0e0e0;
+	--background-modifier-hover: #ededed;
+	--text-normal: #383838;
+	--text-muted: #8b8b8b;
+	--text-faint: #b5b5b5;
+	--interactive-accent: #5865f2;
+	--link-color: #5865f2;
+	--size-4-1: 4px;
+	--size-4-2: 8px;
+	--size-4-3: 12px;
+	--radius-s: 4px;
+	--radius-m: 8px;
+	--font-smaller: 0.75rem;
+	--font-small: 0.85rem;
+	--font-ui-small: 0.8rem;
+	--font-semibold: 600;
+	--font-medium: 500;
+	--font-bold: 700;
+	--font-monospace: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) {
 	:root {
@@ -1722,6 +1757,16 @@ export const CHROME_STYLE = `:root {
 		--catalog-border: #3a3a3a;
 		--catalog-muted: #a8a8a8;
 		--catalog-accent: #5aa9ff;
+		--background-primary: #1e1e1e;
+		--background-primary-alt: #181818;
+		--background-secondary: #262626;
+		--background-modifier-border: #3a3a3a;
+		--background-modifier-hover: #333333;
+		--text-normal: #e8e8e8;
+		--text-muted: #a8a8a8;
+		--text-faint: #7a7a7a;
+		--interactive-accent: #7c9eff;
+		--link-color: #7c9eff;
 	}
 }
 * { box-sizing: border-box; }

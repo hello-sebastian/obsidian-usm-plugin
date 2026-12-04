@@ -114,7 +114,7 @@ function runIdFor(now: string): string {
 	return `run-${compact}-${rand}`;
 }
 
-function devModeUrlFor(fileKey: string, nodeId: string): string {
+export function devModeUrlFor(fileKey: string, nodeId: string): string {
 	// CLI-side artifact only: builds the clickable reference, never fetches it.
 	// The T019(b) boundary grep exempts this one URL-builder line.
 	return `https://www.figma.com/design/${fileKey}?node-id=${nodeId.replace(/:/g, '-')}`;

@@ -7,11 +7,14 @@
  * stable anchors, zero-component valid page, generatedAt isolated to the
  * header region.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
 	anchorFor,
 	attachPreviews,
 	buildCatalogPage,
+	CHROME_STYLE,
 	escapeHtml,
 	extractCodeStyles,
 	type CatalogPage,
@@ -157,9 +160,10 @@ describe('buildCatalogPage — header + config', () => {
 		expect(page.header.generatedFrom.manifest).toBe('design-system.map.json');
 		expect(page.header.generatedFrom.state).toBe('sync-state.json');
 		expect(page.header.vocabulary.length).toBeGreaterThan(0);
-		// honest content — only what is genuinely not wired yet (preview/comparison/screenshot/sync are all wired)
+		// honest content — only what is genuinely not wired/verified (preview/comparison/screenshot/sync are all wired)
 		expect(page.header.notVerified).toEqual([
 			'no Figma fetch — metadata enters session-side only',
+			'preview theme — Obsidian variables shimmed by the catalog with approximate default values (see docs/catalog.md)',
 		]);
 	});
 
@@ -325,6 +329,57 @@ describe('renderPage — determinism', () => {
 });
 
 // ---- review fixes: scheme guard + findings surfacing ----
+describe('CHROME_STYLE shim (FR-021 — render the real stylesheet with documented defaults)', () => {
+	// The shim contract is derived from the stylesheet, never hand-listed:
+	// every non---usm variable styles.css references must be defined in :root.
+	const css = readFileSync(join(process.cwd(), 'styles.css'), 'utf8');
+	const referenced = Array.from(new Set(
+		[...css.matchAll(/var\((--[\w-]+)/g)]
+			.map((m) => m[1])
+			.filter((v): v is string => typeof v === 'string' && !v.startsWith('--usm-'))
+	)).sort();
+
+	it('defines every non---usm variable styles.css references (light :root)', () => {
+		const light = CHROME_STYLE.slice(0, CHROME_STYLE.indexOf('@media (prefers-color-scheme: dark)'));
+		for (const v of referenced) {
+			expect(light).toContain(`${v}:`);
+		}
+	});
+
+	it('derives a non-empty, non-usm set from styles.css (sanity)', () => {
+		expect(referenced.length).toBeGreaterThan(0);
+		expect(referenced.every((v) => !v.startsWith('--usm-'))).toBe(true);
+	});
+
+	it('dark override defines the color variables and differs from light', () => {
+		const dark = CHROME_STYLE.slice(CHROME_STYLE.indexOf('@media (prefers-color-scheme: dark)'));
+		const light = CHROME_STYLE.slice(0, CHROME_STYLE.indexOf('@media (prefers-color-scheme: dark)'));
+		for (const v of ['--background-primary', '--background-primary-alt', '--background-secondary', '--background-modifier-border', '--background-modifier-hover', '--text-normal', '--text-muted', '--text-faint', '--interactive-accent', '--link-color']) {
+			expect(dark).toContain(`${v}:`);
+		}
+		const val = (block: string, v: string) => new RegExp(`${v}:\\s*([^;\\n]+)`).exec(block)?.[1]?.trim();
+		expect(val(light, '--background-primary')).toBeDefined();
+		expect(val(dark, '--background-primary')).toBeDefined();
+		expect(val(dark, '--background-primary')).not.toBe(val(light, '--background-primary'));
+		expect(val(dark, '--text-normal')).not.toBe(val(light, '--text-normal'));
+		// spacing/fonts are not repeated in dark — they do not change per theme
+		expect(dark).not.toContain('--size-4-1');
+		expect(dark).not.toContain('--font-small');
+	});
+
+	it('keeps exactly one style-neutral chrome: 2 <style> blocks remain in the output (1 chrome + 1 plugin styles.css)', () => {
+		const html = renderPage(samplePage(), STYLES);
+		expect((html.match(/<style/g) ?? []).length).toBe(2);
+		expect(html).toContain('--background-secondary:');
+	});
+
+	it('header notes the shim honestly — never presented as pixel-perfect Obsidian', () => {
+		const html = renderPage(samplePage(), STYLES);
+		expect(html).toContain('not verified:');
+		expect(html).toContain('Obsidian variables shimmed');
+	});
+});
+
 describe('figmaReference — scheme guard (review round 1)', () => {
 	it('a javascript: devModeUrl is rejected at the generator boundary, never rendered as an href', () => {
 		const poisoned: CatalogMetadata = {
