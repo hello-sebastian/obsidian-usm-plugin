@@ -4,7 +4,7 @@
  * Figma ("Task Column", and the Button set — Ghost variant): the button
  * stretches to the column content width, sits directly below the cards
  * (8px gap — it is NOT pinned to the column bottom), is left-aligned
- * (icon, 8px gap, label), 30px tall, 13px label, 16px icon.
+ * (icon, 8px gap, label), 30px tall, 13px normal-weight label, 14px icon.
  *
  * jsdom cannot compute layout, so these tests assert the DOM structure
  * (button presence / position / label) and the static styles.css rules.
@@ -125,8 +125,10 @@ describe('T017 — full-width "+ Add story" button (Figma Task Column)', () => {
 		expect(block).toContain('justify-content: flex-start');
 		expect(block).toContain('font-size: 13px');
 		expect(block).toContain('height: 30px');
+		// Label is text/normal at rest (Figma Button set), not muted.
+		expect(block).toContain('color: var(--text-normal)');
 		const iconBlock = cssBlock('.usm-add-story-btn svg', css);
-		expect(iconBlock).toContain('16px');
+		expect(iconBlock).toContain('14px');
 		// Content-height columns (Figma Task Column).
 		const releaseGrid = cssBlock('.usm-release-grid', css);
 		expect(releaseGrid).toContain('align-items: start');

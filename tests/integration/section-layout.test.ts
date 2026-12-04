@@ -34,6 +34,9 @@
  */
 // @vitest-environment jsdom
 import { describe, it, expect, beforeAll } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseBoardEntries } from '../../src/obsidian/board-parser';
 import { buildGridModel } from '../../src/domain/board-model';
 import { loadFixtureApp } from '../helpers/fixture-app';
@@ -72,6 +75,21 @@ function countEpicColumns(model: GridModel): number {
 			sum + activity.tasks.reduce((s, task) => s + task.epics.length, 0),
 		0,
 	);
+}
+
+const STYLES_CSS = join(
+	dirname(fileURLToPath(import.meta.url)),
+	'..',
+	'..',
+	'styles.css',
+);
+
+/** Extract a selector's block from the stylesheet (selector + first `{`). */
+function cssBlock(selector: string, css: string): string {
+	const start = css.indexOf(selector + ' {');
+	expect(start).toBeGreaterThan(-1);
+	const end = css.indexOf('}', start);
+	return css.slice(start, end);
 }
 
 describe('T002 — section-based DOM structure (R-17, R-18, R-19, R-22)', () => {
@@ -328,5 +346,22 @@ describe('T012 — reserved DOM for future features (FR-034, R-21)', () => {
 			new MouseEvent('mousedown', { bubbles: true }),
 		);
 		expect(snapshot(card!)).toBe(before);
+	});
+
+	it('matches the Figma spec for the chevron toggle and the hierarchy add button', () => {
+		// Figma "Chevron button" 209:474: 24px box, 16px glyph (the real
+		// setIcon svg had no size rule; 16px glyph renders ~8x4 like the
+		// Figma glyph). Figma "Top instance header /Add button" 211:672:
+		// 32px box, 8px padding, radius 8px, 16px glyph.
+		const css = readFileSync(STYLES_CSS, 'utf8');
+		const chevronBlock = cssBlock('.usm-release-toggle svg', css);
+		expect(chevronBlock).toContain('width: 16px');
+		const addBtnBlock = cssBlock('.usm-add-btn', css);
+		expect(addBtnBlock).toContain('width: 32px');
+		expect(addBtnBlock).toContain('height: 32px');
+		expect(addBtnBlock).toContain('padding: 8px');
+		expect(addBtnBlock).toContain('border-radius: 8px');
+		const iconBlock = cssBlock('.usm-add-btn svg', css);
+		expect(iconBlock).toContain('16px');
 	});
 });
