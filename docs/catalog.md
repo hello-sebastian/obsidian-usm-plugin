@@ -15,7 +15,18 @@ feature. Nothing in `src/` imports it: the plugin never sees the catalog.
   statuses, or images. Staleness is decided from recorded state, never
   timestamps.
 - **Live preview**: each entry renders the component's real markup (from the
-  recorded fixture) with the plugin's real `styles.css` inlined verbatim. The
+  recorded fixture) with the plugin's real `styles.css` inlined verbatim.
+  Previews are context-honest, not thumbnails: every button that has a real
+  wiring path renders with **inert** callbacks (`() => {}`) — the button is
+  visible and non-functional, never fired and never a drawn look-alike; icons
+  render as labeled `usm-stub-icon` placeholders (the test harness has no icon
+  set — never a fabricated glyph). Extraction is **whole-cell context**
+  (e.g. the header cell with the pill, the link and the add button), with real
+  link context (`headerLinks`) so hover/link affordances stay reachable. The
+  comparison table's default scope is the rendered **root** element (the
+  component's own declarations); contained sub-element classes stay in the
+  live preview. `Button` (Modal runtime) renders no preview — honest
+  `preview-unavailable` with the real reason, never a drawn placeholder. The
   stylesheet is built on Obsidian's runtime CSS variables (`--background-primary`,
   `--interactive-accent`, `--size-4-*`, …), which do not exist in a standalone
   page — so the generator defines a documented **default-theme shim** (approximate
@@ -24,6 +35,7 @@ feature. Nothing in `src/` imports it: the plugin never sees the catalog.
   documented default theme" path — **not** a pixel-perfect Obsidian render and
   **not** a screenshot. The header of the page states the shim; the shim's values
   live in the generator (`CHROME_STYLE` in `sync/domain/catalog.ts`).
+- **Honest markers are the default**: `preview-unavailable` (with a real reason), `unmapped` (code-side), `missing-code-path`, `missing-in-figma` (Figma-side), `screenshot-missing` — the entry degrades to these, never to a fabricated state (see the Fixture contract in the 005 contracts doc for the full list).
 - **Screenshots**: the generator only reads committed files
   (`screenshots/<component-id>.png`) — it never creates or fetches them. Screenshots
   appear only after a skill run that captures them (Figma-side, at metadata-capture

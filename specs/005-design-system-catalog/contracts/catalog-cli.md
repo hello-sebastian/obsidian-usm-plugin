@@ -52,3 +52,46 @@
 - No other time, clock, env, hostname, or absolute paths in the page.
 - Manifest order canonical; metadata-only/code-only entries sorted by id.
 - `generated-at` is computed once at generation start and embedded only in the clearly-marked header region.
+
+## Fixture contract (preview stage)
+
+Each entry in the preview map (`sync/scripts/catalog-preview-map.json`) carries:
+
+| Field | Type | Notes |
+|---|---|---|
+| `module` | string | the component's render site (e.g. `src/ui/board-renderer.ts`) |
+| `export` | string | the renderer or factory (e.g. `BoardRenderer`) |
+| `fixture` | object | a **checked-in, synthetic, deterministic** fixture: fixed timestamp `2026-01-01T00:00:00Z`, no `Date.now()`, no vault content; the fixture shape is a property of the per-project fixture adapter (`sync/scripts/fixture-adapters.ts`), not of the runner. Absent/invalid fixture → `preview-unavailable` with `reason: "missing-fixture"` |
+| `extractor` | string \| null | the selector to extract — the outermost element the user sees (e.g. `.usm-header-cell--activity`), never a contained sub-element. `null` → the entry is a honest `preview-unavailable` (`reason: "no-extractor"`) |
+| `variantSelectors` | object | per-variant selectors (default empty — no component exposes a stable recorded variant selector beyond the default render) |
+| `inlineCap` | number | ≤ 4 |
+| `fallbackReason` | string | reason surfaced when the entry cannot render |
+
+Hard rules:
+
+- The runner (`sync/scripts/catalog-runner.ts`) is **project-agnostic**: it owns render →
+  extract → sanitize → honest states, and never imports the project's render code. All
+  project knowledge (fixture shape, module, wiring) lives in the fixture adapter(s) — one per
+  project, injectable for tests. A second project proves the seam by injecting its own adapters;
+  no other fixture is injectable.
+- Inert handlers: rendered components carry `onAddStory`/`onAddHierarchy`/`onAddRelease` (and any
+  equivalent) as inert callbacks — the buttons render and are visible, never fired.
+- Honest icons: `setIcon` renders a labeled `usm-stub-icon` placeholder (never a fabricated
+  glyph — the stub has no icon set).
+- Extraction is whole-cell-context: extract the cell the user sees, with real link context
+  (`headerLinks`) so hover/link affordances stay reachable in the preview. The default
+  comparison scope is the rendered root element — the component's own declarations; contained
+  sub-element classes stay in the live preview.
+
+## Honest markers (defaults, never suppressed)
+
+| Marker | Meaning |
+|---|---|
+| `preview-unavailable` | the entry cannot render — carries a real reason (`no-extractor`, `missing-fixture`, runtime reason); never a drawn placeholder look-alike |
+| `unmapped` | a component absent from the manifest (code-side) — honestly reported, never invented |
+| `missing-code-path` | the manifest's declared code path is absent from the working tree |
+| `missing-in-figma` | a code-side property Figma does not declare — honest, never matched by guessing |
+| `screenshot-missing` | no screenshot captured — honest reason, never a broken `<img>` |
+
+The markers are the contract: a component may degrade to any of them, never to a fabricated
+state. `data-status`/`data-verdict` in the output page mirror them verbatim.

@@ -112,7 +112,7 @@ kiedy nie.
 
 ## F4 — Honest markers defaults + docs (RC3 + RC5 defaults)
 
-- [ ] T007 `specs/005-design-system-catalog/contracts/catalog-cli.md` + `docs/catalog.md` +
+- [X] T007 `specs/005-design-system-catalog/contracts/catalog-cli.md` + `docs/catalog.md` +
       `sync/scripts/catalog-preview-map.json` note — dokumentacja contracts: fixture contract
       (kind, module, export, fixture, extractor, context), honest markers default (preview-unavailable
       + reason; unmapped; missing-code-path; missing-in-figma) zamiast per-component heroics; note mapy
@@ -120,7 +120,7 @@ kiedy nie.
       placeholdery glyph, cell extraction + link context, honest markers; Button → honest
       `preview-unavailable` (Modal runtime, nie do renderu).
 
-- [ ] T008 (verification) — 7 zgłoszonych ustaleń jako checklist:
+- [X] T008 (verification) — 7 zgłoszonych ustaleń jako checklist:
       #1 `+ Add story` per kolumna release/task-column/release-header/top-instance; #2 chevron
       release-toggle widoczny jako placeholder; #3 top-instance/add-button — cell extraction
       + live preview obecna + comparison purpose-driven; #4 hover dziala (parent + link + pill);
@@ -128,7 +128,7 @@ kiedy nie.
       #7 chevron — release-toggle placeholder + honest unmapped (209:474). Weryfikacja na
       faktycznym page + synthetic drugi projekt (T002).
 
-- [ ] T009 (verification + health) — regenerate `docs/design-system-catalog/index.html`
+- [X] T009 (verification + health) — regenerate `docs/design-system-catalog/index.html`
       (`node sync/scripts/catalog.ts --manifest design-system.map.json --state sync-state.json --out docs/design-system-catalog`)
       — page untracked (nie commit); health-check: `npm run build`, `npx tsc --noEmit`,
       `npm run test:unit`, `npm run test:integration`, `npm run lint`, boundary grep `src/` clean.

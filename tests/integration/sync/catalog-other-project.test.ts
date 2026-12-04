@@ -38,7 +38,10 @@ describe('T002 — mechanism decoupled from the source project (RC6)', () => {
 					el.className = 'fake-widget';
 					el.setAttribute('data-adapter-kind', 'fake-widget');
 					el.setAttribute('data-fixture', String(fixture.value));
-					el.innerHTML = '<span class="fake-widget-inner">' + String(fixture.value) + '</span>';
+					const inner = container.ownerDocument.createElement('span');
+					inner.className = 'fake-widget-inner';
+					inner.textContent = String(fixture.value);
+					el.appendChild(inner);
 					container.appendChild(el);
 				},
 			},

@@ -18,23 +18,40 @@
  */
 import { createStoryCard } from '../../src/ui/story-card.ts';
 import { BoardRenderer } from '../../src/ui/board-renderer.ts';
+import type { GridModel, StoryEntry } from '../../src/domain/types';
 
-export interface FixtureAdapter {
-	render(container: HTMLElement, fixture: Record<string, unknown>): void;
+/** The serialized fixture shape (checked-in JSON — plain objects, no Maps). */
+interface SerializedStoryEntry {
+	id: string;
+	targetPath: string | null;
+	displayText: string;
+	title: string;
+	isBroken: boolean;
+	bodyLineIndex: number;
+	attributes: {
+		activity: { text: string; linkPath?: string } | null;
+		task: { text: string; linkPath?: string } | null;
+		epic: { text: string; linkPath?: string } | null;
+		release: { text: string; linkPath?: string } | null;
+	};
 }
 
-/** Convert a plain-object board fixture into the GridModel shape. */
-function buildBoardModel(fixture: Record<string, unknown>): {
-	activities: unknown[];
-	releases: string[];
-	cells: Map<string, unknown[]>;
-	headerLinks: Map<string, string>;
-	unassigned: { activity: boolean; task: boolean; epic: boolean; release: boolean };
-} {
-	const cells = new Map<string, unknown[]>();
+function serializedToEntry(raw: unknown): StoryEntry {
+	if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+		throw new Error('story-entry fixture: entry must be an object');
+	}
+	const r = raw as SerializedStoryEntry;
+	if (typeof r.id !== 'string' || typeof r.displayText !== 'string' || typeof r.title !== 'string' || typeof r.isBroken !== 'boolean') {
+		throw new Error('story-entry fixture: entry is missing id/displayText/title/isBroken');
+	}
+	return r;
+}
+
+function serializedToModel(fixture: Record<string, unknown>): GridModel {
 	const rawCells = (fixture.cells as Record<string, unknown> | undefined) ?? {};
+	const cells = new Map<string, StoryEntry[]>();
 	for (const [key, entries] of Object.entries(rawCells)) {
-		cells.set(key, Array.isArray(entries) ? entries : []);
+		cells.set(key, Array.isArray(entries) ? entries.map(serializedToEntry) : []);
 	}
 	const headerLinks = new Map<string, string>();
 	const rawHeaderLinks = (fixture.headerLinks as Record<string, unknown> | undefined) ?? {};
@@ -43,11 +60,10 @@ function buildBoardModel(fixture: Record<string, unknown>): {
 			headerLinks.set(key, path);
 		}
 	}
-	const rawUnassigned =
-		(fixture.unassigned as Record<string, unknown> | undefined) ?? {};
+	const rawUnassigned = (fixture.unassigned as Record<string, unknown> | undefined) ?? {};
 	return {
-		activities: Array.isArray(fixture.activities) ? fixture.activities : [],
-		releases: Array.isArray(fixture.releases) ? (fixture.releases as string[]) : [],
+		activities: (Array.isArray(fixture.activities) ? fixture.activities : []) as GridModel['activities'],
+		releases: (Array.isArray(fixture.releases) ? fixture.releases : []) as string[],
 		cells,
 		headerLinks,
 		unassigned: {
@@ -59,6 +75,10 @@ function buildBoardModel(fixture: Record<string, unknown>): {
 	};
 }
 
+export interface FixtureAdapter {
+	render(container: HTMLElement, fixture: Record<string, unknown>): void;
+}
+
 export const fixtureAdapters: Record<string, FixtureAdapter> = {
 	'story-entry': {
 		render(container, fixture) {
@@ -66,14 +86,13 @@ export const fixtureAdapters: Record<string, FixtureAdapter> = {
 			// is contained as preview-error by the caller.
 			createStoryCard(
 				container,
-				fixture.entry as any,
+				serializedToEntry(fixture.entry),
 				() => {},
 			);
 		},
 	},
 	board: {
 		render(container, fixture) {
-			const model = buildBoardModel(fixture) as any;
 			const renderer = new BoardRenderer(
 				container,
 				undefined, // openLink
@@ -86,7 +105,7 @@ export const fixtureAdapters: Record<string, FixtureAdapter> = {
 				() => {},  // onAddHierarchy — inert
 				() => {},  // onAddRelease — inert
 			);
-			renderer.render(model);
+			renderer.render(serializedToModel(fixture));
 		},
 	},
 };
