@@ -75,7 +75,7 @@ lista fixture-kinds) trzeba forkować mechanizm — nic w mechanizmie tego nie u
 
 ## F2 — Fixture context + comparison derivation (RC3 + RC4)
 
-- [ ] T003 `sync/scripts/catalog-preview-map.json` + `sync/scripts/catalog.ts` — fixture
+- [X] T003 `sync/scripts/catalog-preview-map.json` + `sync/scripts/catalog.ts` — fixture
       contract: fixture niosą pełen realny kontekst komponentu (`headerLinks`, state, labels,
       toggles). Top-instance fixture: `headerLinks: { "activity:fixture activity": "Fixture/Activity.md" }`
       (pill renderuje się jako prawdziwy link); add-button fixture: extractor = whole cell
@@ -83,7 +83,7 @@ lista fixture-kinds) trzeba forkować mechanizm — nic w mechanizmie tego nie u
       Extractor documentuje się w contracts (catalog-cli.md). Tests: preview zawiera parent cell +
       pill + link; hover class `.usm-header-link` przynależny.
 
-- [ ] T004 `sync/scripts/catalog.ts` (comparison stage) → `classesFromMarkup` — comparison
+- [X] T004 `sync/scripts/catalog.ts` (comparison stage) → `classesFromMarkup` — comparison
       classes derivowane z faktycznego rendered markupu (first selector match + all contained
       tag class names), `classesFromSelector(extractor)` zostaje fallback, gdy preview
       unavailable. Test: preview-markup-derived classes → comparison row assert na pill + cell;

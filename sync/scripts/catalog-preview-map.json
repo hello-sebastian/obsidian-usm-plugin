@@ -1,7 +1,7 @@
 {
   "defaultInlineCap": 4,
   "fallbackReason": "no renderable target for this component",
-  "note": "T010 — verified against the real repo (all 9 components). Rendered (7): story, chips, top-instance, task-column, release-header, release, add-button. Honest preview-unavailable (2): icon-frame (no discrete icon-frame sub-tree — icons render via the obsidian setIcon helper as inline SVG, which the jsdom harness cannot render); button (dialogs-based, Modal runtime). All renders are nondeterministic:false (byte-identical across two renders). add-button renders its .usm-add-btn button shell; the setIcon-backed plus icon is a stubbed no-op under the harness, so the button shows no icon — the icon itself is not verifiable here and is honestly absent. variantSelectors intentionally empty: no component exposes a stable recorded variant selector beyond the default render (verified T010); the +N more marker in the page is exercised via synthetic fixtures (integration test).",
+  "note": "T010 \u2014 verified against the real repo (all 9 components). Rendered (7): story, chips, top-instance, task-column, release-header, release, add-button. Honest preview-unavailable (2): icon-frame (no discrete icon-frame sub-tree \u2014 icons render via the obsidian setIcon helper as inline SVG, which the jsdom harness cannot render); button (dialogs-based, Modal runtime). All renders are nondeterministic:false (byte-identical across two renders). Top-instance and add-button extract the whole `.usm-header-cell--activity` cell (pill + link + add button) so the hover affordance and the button are visible in context; their fixtures record the header link path. add-story buttons render with inert handlers (button visible, never fired). variantSelectors intentionally empty: no component exposes a stable recorded variant selector beyond the default render.",
   "components": {
     "story": {
       "module": "src/ui/story-card.ts",
@@ -119,7 +119,9 @@
             }
           ]
         },
-        "headerLinks": {},
+        "headerLinks": {
+          "activity:fixture activity": "Fixture/Activity.md"
+        },
         "unassigned": {
           "activity": false,
           "task": false,
@@ -127,7 +129,7 @@
           "release": false
         }
       },
-      "extractor": ".usm-header-inner",
+      "extractor": ".usm-header-cell--activity",
       "variantSelectors": {},
       "inlineCap": 4,
       "fallbackReason": "board renderer failed or did not render the header"
@@ -382,7 +384,7 @@
           "release": false
         }
       },
-      "extractor": ".usm-add-btn",
+      "extractor": ".usm-header-cell--activity",
       "variantSelectors": {},
       "inlineCap": 4,
       "fallbackReason": "board renderer failed or did not render the add button"

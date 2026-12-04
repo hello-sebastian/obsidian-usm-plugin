@@ -314,6 +314,45 @@ describe('catalog CLI — preview stage (T009)', () => {
 });
 
 // ---- T013: parameter comparison region — real CLI, honest verdicts ----
+describe('catalog CLI — T003 fixture context (whole cell extraction)', () => {
+	it('top-instance preview renders the whole cell: parent cell + pill + real link', () => {
+		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		const ti = html.slice(html.indexOf('id="component-top-instance"'), html.indexOf('id="component-task-column"'));
+		expect(ti).toContain('usm-header-cell--activity');
+		expect(ti).toContain('usm-header-link');
+		expect(ti).toContain('usm-header-inner');
+		expect(ti).toContain('data-usm-path="Fixture/Activity.md"');
+		expect(ti).not.toContain('component-button'); // extraction stays inside one cell
+	});
+
+	it('add-button preview shows the button inside its cell context', () => {
+		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		const ab = html.slice(html.indexOf('id="component-add-button"'), html.indexOf('id="component-button"'));
+		expect(ab).toContain('usm-header-cell--activity');
+		expect(ab).toContain('<button class="usm-add-btn"');
+	});
+});
+
+describe('catalog CLI — T004 comparison derived from rendered markup', () => {
+	it('top-instance comparison is derived from the rendered cell root (not the recorded selector)', () => {
+		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		const ti = html.slice(html.indexOf('id="component-top-instance"'), html.indexOf('id="component-task-column"'));
+		// Root-scope rows — the cell the user sees (grid-column / grid-row / gap / …).
+		expect(ti).toContain('.usm-header-cell--activity');
+		expect(ti).toContain('grid-column');
+		// The contained pill + add button stay in the live preview (the style source);
+		// the comparison table stays the component's own declarations.
+		expect(ti).toContain('usm-header-inner');
+		expect(ti).toContain('<button class="usm-add-btn"');
+	});
+});
+
 describe('catalog CLI — parameter comparison (T013)', () => {
 	it('comparison table present per entry; honest states; button shows no parameters, never a fabricated match', () => {
 		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));

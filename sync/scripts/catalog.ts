@@ -157,6 +157,16 @@ function classesFromSelector(selector: string): string[] {
 	return [...selector.matchAll(/\.([\w-]+)/g)].map((m) => m[1]!);
 }
 
+/** Class names of the component root — the outermost element's classes as
+ *  rendered. The comparison table covers the component's own declarations
+ *  (its root, the element the user sees); the sub-element classes stay in
+ *  the live preview, where they belong. */
+function classesFromRootMarkup(markup: string): string[] {
+	const rootOpen = markup.match(/<[a-z][^>]*class="([^"]+)"[^>]*>/i);
+	if (!rootOpen) return [];
+	return rootOpen[1]!.split(/\s+/).filter(Boolean);
+}
+
 function figmaParamsOf(comp: { parameters?: readonly { name: string; value?: string | null; token?: string | null; resolvedValue?: string | null; provenance?: string | null; mode?: string | null }[] | undefined }): FigmaParameterInput[] {
 	return (comp.parameters ?? []).map((p) => ({
 		name: p.name,
@@ -222,7 +232,11 @@ function attachComparisonStage(page: CatalogPage, stylesCss: string, metadata: C
 	for (const entry of page.entries) {
 		const targetRaw = previewMap[entry.id] as Record<string, unknown> | undefined;
 		const extractor = typeof targetRaw?.extractor === 'string' ? targetRaw.extractor : null;
-		const classes = extractor ? classesFromSelector(extractor) : [];
+		// Derive the comparison classes from the rendered markup when available
+		// (the component sub-tree the user actually sees); fall back to the
+		// recorded extractor only when the preview is unavailable/empty.
+		const markup = entry.preview?.markup ?? null;
+		const classes = markup ? classesFromRootMarkup(markup) : (extractor ? classesFromSelector(extractor) : []);
 		const extracted = classes.length > 0 ? extractCodeStyles(stylesCss, classes) : { declarations: [], unparsed: [] };
 		const figmaComp = metadata?.components.find((c) => c.nodeId === entry.figmaNodeId) ?? null;
 		const figmaParams = figmaComp ? figmaParamsOf(figmaComp) : [];
