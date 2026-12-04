@@ -41,6 +41,11 @@ The deterministic scripts never fetch Figma metadata. The session does it:
 2. Read the Figma metadata as JSON: file key, section node, each top-level component's
    `nodeId`/`name`/`kind`/`nested`, plus `variablesUsed`/`variablesDead` and known
    `duplicates[]` (e.g. the Chevron Backward pair `25:2036`/`25:2040` — reported, never merged).
+   **Capture `parameters[]` per component too** — the component's own fill/stroke/sizing/boolean
+   parameters as `{ name, value?, token?, resolvedValue?, provenance?, mode? }` (the `parameters[]`
+   shape the catalog's comparison stage consumes). The Figma side must never be guessed from the
+   render: if the bridge cannot provide a parameter, leave it out — the catalog honestly marks it
+   `missing-in-figma`, never fabricated.
    **Always read the Buttons section too** — the Button (figmaNodeId `204:462`, Buttons
    section `198:287` — the documented user-confirmed deviation, audit run-20261201T003506-773721)
    is in the manifest, so every drift report covers its scope: pass the Buttons-section

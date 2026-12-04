@@ -95,12 +95,12 @@ dla wszystkich typów fixtures.
 
 ## F3 — Honest icons + metadata capture (RC2 + RC5)
 
-- [ ] T005 `tests/helpers/obsidian-stub.ts:155` — `setIcon` renders visible placeholder:
+- [X] T005 `tests/helpers/obsidian-stub.ts:155` — `setIcon` renders visible placeholder:
       `<span class="usm-stub-icon" data-icon="<name>">` (+ minimalny SVG glyph jeśli softmax).
       Komentarz honest note (placeholder nie prawdziwa ikona). Update tests
       (`add-story-btn.test.ts`) — assertion na placeholder + data-icon; rerun. `npx tsc --noEmit`.
 
-- [ ] T006 (infrastruktura + dokumentacja) `sync/domain/catalog.ts` + skill Step 8 — repo-side:
+- [X] T006 (infrastruktura + dokumentacja) `sync/domain/catalog.ts` + skill Step 8 — repo-side:
       comparison stage propaguje `parameters[]` z metadata (Session-side capture: bridge-driven,
       składowana w metadata JSON przed catalog generate — full specs). Repo-side test: metadata
       z `parameters[]` → comparison rows populated (name, type, defaultValue, delta match).

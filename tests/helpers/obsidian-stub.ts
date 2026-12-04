@@ -151,8 +151,23 @@ export class MarkdownView extends FileView {
 	}
 }
 
-/** No-op icon setter (the stub has no icon font). */
-export function setIcon(_el: HTMLElement, _icon: string): void {}
+/**
+ * Placeholder icon setter (the stub has no icon set).
+ *
+ * The real `setIcon` replaces the element's content with an inline <svg>.
+ * The stub renders a visible placeholder instead — a labeled span carrying
+ * the icon name — so harness-rendered elements (and the catalog preview)
+ * show that an icon is present. Honest: the marker is a placeholder, never
+ * a real glyph the stub cannot produce.
+ */
+export function setIcon(el: HTMLElement, icon: string): void {
+	el.innerHTML = '';
+	const span = document.createElement('span');
+	span.className = 'usm-stub-icon';
+	span.setAttribute('data-icon', icon);
+	span.textContent = icon;
+	el.appendChild(span);
+}
 
 /**
  * Minimal `Menu` base (test-only). Provides the surface

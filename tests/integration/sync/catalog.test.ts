@@ -411,6 +411,25 @@ describe('catalog CLI — parameter comparison (T013)', () => {
 		expect(story).toContain('@media (max-width: 768px)');
 	});
 
+	it('T006: parameters[] metadata propagates to Figma-side comparison rows (name, value, resolvedValue)', () => {
+		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		// icon-frame has 5 parameters, all Figma-side-only; every one must render
+		// with its Figma value — never silently dropped, never fabricated.
+		const iconFrame = html.slice(html.indexOf('id="component-icon-frame"'), html.indexOf('id="component-release-header"'));
+		for (const [param, value] of [['active', 'False'], ['fill', 'True'], ['icon', 'Diary'], ['size', 'Regular']] as const) {
+			expect(iconFrame).toContain(`<td class="param-name">${param}</td>`);
+			expect(iconFrame).toContain(`<span class="value">${value}</span>`);
+		}
+		// token + resolvedValue propagate too (color: --text-muted → #555555)
+		expect(iconFrame).toContain('--text-muted → #555555');
+		// honest absence — no parameters anywhere → markers stay honest (never match)
+		const button = html.slice(html.indexOf('id="component-button"'));
+		expect(button).toContain('no parameters to compare');
+		expect(button).not.toContain('data-verdict="match"');
+	});
+
 	it('default-shape match with explicit-default provenance → match + default-vs-explicit note', () => {
 		const meta = join(dir, 'synthetic-meta-default.json');
 		writeFileSync(meta, JSON.stringify({
