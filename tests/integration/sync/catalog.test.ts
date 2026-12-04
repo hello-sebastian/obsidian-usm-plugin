@@ -202,6 +202,23 @@ describe('catalog CLI — preview stage (T010)', () => {
 		expect(add).toContain('<button class="usm-add-btn"');
 	});
 
+	it('task-column renders the inert "+ Add story" button (RC1 inert handlers)', () => {
+		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		const col = html.slice(html.indexOf('id="component-task-column"'), html.indexOf('id="component-icon-frame"'));
+		expect(col).toContain('<figure class="preview">');
+		expect(col).toContain('usm-add-story-btn');
+	});
+
+	it('release columns render the inert "+ Add story" buttons (RC1 inert handlers)', () => {
+		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
+		expect(r.code).toBe(0);
+		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+		const rel = html.slice(html.indexOf('id="component-release"'), html.indexOf('id="component-add-button"'));
+		expect(rel).toContain('usm-add-story-btn');
+	});
+
 	it('icon-frame and button both render honest preview-unavailable markers', () => {
 		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
 		expect(r.code).toBe(0);

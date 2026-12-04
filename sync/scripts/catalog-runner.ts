@@ -26,8 +26,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 import { patchHTMLElement } from '../../tests/helpers/dom-patch.ts';
-import { createStoryCard } from '../../src/ui/story-card.ts';
-import { BoardRenderer } from '../../src/ui/board-renderer.ts';
+import { fixtureAdapters, type FixtureAdapter } from './fixture-adapters.ts';
 
 /** Fixed fixture timestamp — never `Date.now()` (research.md R-1). */
 export const FIXTURE_CLOCK = '2026-01-01T00:00:00Z';
@@ -36,7 +35,7 @@ export const FIXTURE_CLOCK = '2026-01-01T00:00:00Z';
 export interface RunnerTarget {
 	/** Source module with the render entry, e.g. 'src/ui/story-card.ts'. */
 	readonly module: string | null;
-	/** Export name, e.g. 'createStoryCard'. */
+	/** Export name (used to describe the target, not imported by the runner). */
 	readonly export: string | null;
 	/** Checked-in, synthetic, deterministic fixture (E-11). */
 	readonly fixture: Record<string, unknown> | null;
@@ -153,42 +152,6 @@ function ensurePatched(win: any): void {
 	}
 }
 
-/** Convert a plain-object board fixture into the GridModel shape. */
-function buildBoardModel(fixture: Record<string, unknown>): {
-	activities: unknown[];
-	releases: string[];
-	cells: Map<string, unknown[]>;
-	headerLinks: Map<string, string>;
-	unassigned: { activity: boolean; task: boolean; epic: boolean; release: boolean };
-} {
-	const cells = new Map<string, unknown[]>();
-	const rawCells = (fixture.cells as Record<string, unknown> | undefined) ?? {};
-	for (const [key, entries] of Object.entries(rawCells)) {
-		cells.set(key, Array.isArray(entries) ? entries : []);
-	}
-	const headerLinks = new Map<string, string>();
-	const rawHeaderLinks = (fixture.headerLinks as Record<string, unknown> | undefined) ?? {};
-	for (const [key, path] of Object.entries(rawHeaderLinks)) {
-		if (typeof path === 'string') {
-			headerLinks.set(key, path);
-		}
-	}
-	const rawUnassigned =
-		(fixture.unassigned as Record<string, unknown> | undefined) ?? {};
-	return {
-		activities: Array.isArray(fixture.activities) ? fixture.activities : [],
-		releases: Array.isArray(fixture.releases) ? (fixture.releases as string[]) : [],
-		cells,
-		headerLinks,
-		unassigned: {
-			activity: rawUnassigned.activity === true,
-			task: rawUnassigned.task === true,
-			epic: rawUnassigned.epic === true,
-			release: rawUnassigned.release === true,
-		},
-	};
-}
-
 /**
  * One render attempt: fresh isolated jsdom, render the recorded fixture,
  * extract the recorded sub-tree, sanitize it.
@@ -202,6 +165,7 @@ function renderFixture(
 	fixture: Record<string, unknown>,
 	target: RunnerTarget,
 	repoRoot: string,
+	adapters: Record<string, FixtureAdapter>,
 ):
 	| { ok: true; markup: string | null; container: any }
 	| { ok: false; error: string } {
@@ -220,34 +184,14 @@ function renderFixture(
 		const container = win.document.createElement('div');
 		win.document.body.appendChild(container);
 
-		if (kind === 'story-entry') {
-			// The recorded fixture is trusted; a malformed entry throws and
-			// is contained as preview-error by the caller.
-			createStoryCard(
-				container,
-				fixture.entry as any,
-				() => {},
-			);
-		} else if (kind === 'board') {
-			const model = buildBoardModel(fixture) as any;
-			// Inert hierarchy add-button handler — buttons render (inert, no
-			// events fire) exactly as the real renderer wires them. Only fixtures
-			// that record a header link path render the button at all.
-			const renderer = new BoardRenderer(
-				container,
-				undefined,
-				undefined,
-				undefined,
-				undefined,
-				undefined,
-				undefined,
-				undefined,
-				() => {},
-			);
-			renderer.render(model);
-		} else {
+		// The adapter owns the per-project constructor wiring; the runner only
+		// dispatches on the recorded fixture kind. Unknown kinds are contained
+		// as preview-error by the caller.
+		const adapter = adapters[kind];
+		if (adapter === undefined) {
 			throw new Error(`unsupported fixture kind: ${kind || '(none)'}`);
 		}
+		adapter.render(container, fixture);
 
 		const el = container.querySelector(target.extractor!);
 		if (el === null) {
@@ -310,9 +254,10 @@ function unavailable(reason: string, context: PreviewResult['context']): Preview
  */
 export function renderPreview(
 	target: RunnerTarget | null | undefined,
-	opts?: { repoRoot?: string },
+	opts?: { repoRoot?: string; adapters?: Record<string, FixtureAdapter> },
 ): PreviewResult {
 	const repoRoot = opts?.repoRoot ?? process.cwd();
+	const adapters = opts?.adapters ?? fixtureAdapters;
 	const emptyContext: PreviewResult['context'] = {
 		variant: 'default',
 		state: 'unspecified',
@@ -342,7 +287,7 @@ export function renderPreview(
 	const context = defaultContext(target.fixture);
 
 	// (3) Render twice; identical bytes → reproducible, anything else → flagged.
-	const first = renderFixture(target.fixture, target, repoRoot);
+	const first = renderFixture(target.fixture, target, repoRoot, adapters);
 	if (!first.ok) {
 		return {
 			state: 'preview-error',
@@ -354,7 +299,7 @@ export function renderPreview(
 			variants: [],
 		};
 	}
-	const second = renderFixture(target.fixture, target, repoRoot);
+	const second = renderFixture(target.fixture, target, repoRoot, adapters);
 	// A failed second render (ok:false or null markup) is treated as non-reproducible:
 	// first.markup is shown but marked nondeterministic — honest about never claiming
 	// reproducibility, without hiding first's render or fabricating a preview-error.
