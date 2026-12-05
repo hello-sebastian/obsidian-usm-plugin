@@ -10,6 +10,8 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
+**Phase review gate (opt-in)**: If the argument contains the `review` token (alias `quality-gate`), enable the Phase Review Gate — load the `phase-review` skill (global, project-agnostic) and run it at every phase boundary. `review=N` restricts the gate to phase N only. Any other text is normal context for the implementation (and the review). If no such token is present, the gate stays disabled: do NOT load the skill, do NOT spawn the reviewer, and keep the rest of the flow exactly as it is.
+
 ## Pre-Execution Checks
 
 **Check for extension hooks (before implementation)**:
@@ -149,6 +151,17 @@ You **MUST** consider the user input before proceeding (if not empty).
    - **File-based coordination**: Tasks affecting the same files must run sequentially
    - **Validation checkpoints**: Verify each phase completion before proceeding
 
+6b. **Phase Review Gate (opt-in — only when enabled in User Input)**:
+   - This fires **once per phase**, at the phase boundary — after the LAST task of the phase is checked off and the project's standard verification (type-check + tests, detected per the `phase-review` skill) passes, and BEFORE the phase commit.
+   - Collect the phase's input pack (see the `phase-review` skill) and spawn the `phase-reviewer` subagent per the skill's loop:
+     1. Round 1 (and every later round): fresh context, require the structured report (verdict + perTask + findings + summary).
+     2. Apply every actionable finding the main agent can fix — critical/high first. Re-verify after all fixes. If a fix cannot be verified, revert it and report it honestly.
+     3. Re-spawn the reviewer. Stop when the report is CLEAN (zero actionable findings) or four rounds elapsed.
+     4. CLEAN → commit the phase as usual (review fixes are part of that single commit) and continue.
+     5. Cap (4 rounds without CLEAN) → do NOT commit the phase, do NOT start the next phase. Report every remaining finding (file:line, severity) to the user and stop the implementation.
+   - When the gate is enabled, **the phase commit is deferred until convergence** — it still happens exactly once, after the gate passes.
+   - The gate never modifies `tasks.md`, specs, or checklists — only the fixes it needs.
+
 7. Implementation execution rules:
    - **Setup first**: Initialize project structure, dependencies, configuration
    - **Tests before code**: If you need to write tests for contracts, entities, and integration scenarios
@@ -214,5 +227,6 @@ Report final status with summary of completed work.
 
 - [ ] All tasks in tasks.md completed and marked `[X]`
 - [ ] Implementation validated against specification, plan, and test coverage
+- [ ] If the review gate was enabled (see User Input): every phase passed the `phase-review` loop — reached convergence (zero actionable findings) or the phase was reported as capped and the user was asked
 - [ ] Extension hooks dispatched or skipped according to the rules in Mandatory Post-Execution Hooks above
 - [ ] Completion reported to user with summary of completed work
