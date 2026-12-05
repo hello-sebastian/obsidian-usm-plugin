@@ -152,16 +152,52 @@ export class MarkdownView extends FileView {
 }
 
 /**
- * Placeholder icon setter (the stub has no icon set).
- *
- * The real `setIcon` replaces the element's content with an inline <svg>.
- * The stub renders a visible placeholder instead — a labeled span carrying
- * the icon name — so harness-rendered elements (and the catalog preview)
- * show that an icon is present. Honest: the marker is a placeholder, never
- * a real glyph the stub cannot produce.
+ * Lucide-style stroke glyphs for the icons this plugin renders — the same
+ * family of icons Obsidian's built-in set uses (24x24 viewBox, currentColor
+ * stroke). The catalog preview must show the real glyph, not a placeholder
+ * label, so the CSS sizing rules (`.usm-add-btn svg`, `.usm-release-toggle
+ * svg`, …) actually fire. Icons outside this set stay an honest labeled
+ * placeholder — the stub has no icon set beyond these.
+ */
+const ICON_GLYPHS: Record<string, string[]> = {
+	plus: ['M12 5v14', 'M5 12h14'],
+	'chevron-down': ['m6 9 6 6 6-6'],
+	'chevron-right': ['m9 18 6-6-6-6'],
+};
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/**
+ * Icon setter. The real `setIcon` renders an inline <svg> from Obsidian's
+ * built-in set; this stub renders the same-family glyph when known, so the
+ * harness-rendered elements (and the catalog preview) show a real icon. The
+ * svg carries `data-icon` for test assertions and is aria-hidden (decorative,
+ * like the real one). Unknown icons fall back to the labeled placeholder span.
  */
 export function setIcon(el: HTMLElement, icon: string): void {
 	el.innerHTML = '';
+	const glyph = ICON_GLYPHS[icon];
+	if (glyph !== undefined) {
+		const svg = document.createElementNS(SVG_NS, 'svg');
+		svg.setAttribute('class', 'usm-icon');
+		svg.setAttribute('data-icon', icon);
+		svg.setAttribute('viewBox', '0 0 24 24');
+		svg.setAttribute('width', '24');
+		svg.setAttribute('height', '24');
+		svg.setAttribute('fill', 'none');
+		svg.setAttribute('stroke', 'currentColor');
+		svg.setAttribute('stroke-width', '2');
+		svg.setAttribute('stroke-linecap', 'round');
+		svg.setAttribute('stroke-linejoin', 'round');
+		svg.setAttribute('aria-hidden', 'true');
+		for (const d of glyph) {
+			const path = document.createElementNS(SVG_NS, 'path');
+			path.setAttribute('d', d);
+			svg.appendChild(path);
+		}
+		el.appendChild(svg);
+		return;
+	}
 	const span = document.createElement('span');
 	span.className = 'usm-stub-icon';
 	span.setAttribute('data-icon', icon);

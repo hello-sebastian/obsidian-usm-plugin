@@ -99,18 +99,17 @@ describe('T017 — full-width "+ Add story" button (Figma Task Column)', () => {
 	});
 
 	it('renders the icon wrapper and the "Add story" label', () => {
-		// NB: the test-only `setIcon` stub renders an honest placeholder
-		// (labeled span), never a real svg — the real icon is verified in
-		// the live e2e check.
+		// The test-only `setIcon` stub renders the real glyph (lucide-style
+		// svg) for the icons this plugin uses — the same family Obsidian's
+		// built-in set renders.
 		const container = renderWithAddStory();
 		const button = container.querySelector('button.usm-add-story-btn');
 		expect(button).not.toBeNull();
 		const icon = button!.querySelector('.usm-add-icon');
 		expect(icon).not.toBeNull();
-		const marker = button!.querySelector('.usm-stub-icon');
-		expect(marker).not.toBeNull();
-		expect(marker!.getAttribute('data-icon')).toBe('plus');
-		expect(button!.querySelector('svg')).toBeNull();
+		const svg = button!.querySelector('svg');
+		expect(svg).not.toBeNull();
+		expect(svg!.getAttribute('data-icon')).toBe('plus');
 		expect(button!.textContent).toContain('Add story');
 	});
 

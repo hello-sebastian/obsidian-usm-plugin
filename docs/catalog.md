@@ -19,8 +19,10 @@ feature. Nothing in `src/` imports it: the plugin never sees the catalog.
   Previews are context-honest, not thumbnails: every button that has a real
   wiring path renders with **inert** callbacks (`() => {}`) — the button is
   visible and non-functional, never fired and never a drawn look-alike; icons
-  render as labeled `usm-stub-icon` placeholders (the test harness has no icon
-  set — never a fabricated glyph). Extraction is **whole-cell context**
+  render as real glyphs (lucide-style stroke, the same family as Obsidian's
+  built-in set) for the icons the plugin uses (`plus`, `chevron-down`,
+  `chevron-right`) — the rest stay honest labeled `usm-stub-icon` placeholders
+  (the test harness has no icon set beyond those). Extraction is **whole-cell context**
   (e.g. the header cell with the pill, the link and the add button), with real
   link context (`headerLinks`) so hover/link affordances stay reachable. The
   comparison table's default scope is the rendered **root** element (the
