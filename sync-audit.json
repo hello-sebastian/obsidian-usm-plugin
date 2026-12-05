@@ -72,6 +72,81 @@
           "hash": "sha256:f2c3fdffe5b5d8f81e43b36ccd2a1a69b8a3cc483cfebe5daa1fbc04bc90d04a"
         }
       ]
+    },
+    {
+      "version": "1",
+      "runId": "run-20261204T130209-0948fa",
+      "timestamp": "2026-12-04T13:02:09.000Z",
+      "direction": "read-only",
+      "outcome": "applied",
+      "scope": [],
+      "ops": []
+    },
+    {
+      "version": "1",
+      "runId": "run-20261204T142221-9946f3",
+      "timestamp": "2026-12-04T14:29:22.000Z",
+      "direction": "read-only",
+      "outcome": "pending-user-decision",
+      "scope": [],
+      "ops": []
+    },
+    {
+      "version": "1",
+      "runId": "run-202612051337507-cafe55",
+      "timestamp": "2026-12-05T13:37:50.727Z",
+      "direction": "read-only",
+      "outcome": "applied",
+      "scope": [],
+      "ops": []
+    },
+    {
+      "version": "1",
+      "runId": "run-20261205T153004-79ae67",
+      "timestamp": "2026-12-05T16:44:00.000Z",
+      "direction": "figma-to-code",
+      "outcome": "applied",
+      "scope": [
+        "top-instance"
+      ],
+      "ops": [
+        {
+          "opId": "op-height",
+          "type": "judgment",
+          "component": "top-instance",
+          "description": "styles.css: --usm-header-h 28px to 32px (Figma Top instance pill 32px; makes 32px add button match the pill height on hover)",
+          "decision": "confirmed",
+          "refusedBySafety": false,
+          "details": {
+            "op": "css-value-edit",
+            "file": "styles.css",
+            "selector": ".usm-board-header",
+            "before": "--usm-header-h: 28px;",
+            "after": "--usm-header-h: 32px;",
+            "figmaNodeId": "211:694",
+            "devModeUrl": "https://www.figma.com/design/J3R2VCQfxw6crtOqMm76yY?node-id=211-694"
+          },
+          "hash": "sha256:bf33dd9374275852559dee73fe2a789a658af5029e1d4fcd6713db41f202370c"
+        },
+        {
+          "opId": "op-padding",
+          "type": "judgment",
+          "component": "top-instance",
+          "description": "styles.css: .usm-header-inner padding 0 var(--size-4-2) 0 var(--size-4-3) to 8px all sides (Figma pill padding [8,8,8,8])",
+          "decision": "confirmed",
+          "refusedBySafety": false,
+          "details": {
+            "op": "css-value-edit",
+            "file": "styles.css",
+            "selector": ".usm-header-inner",
+            "before": "padding: 0 var(--size-4-2) 0 var(--size-4-3);",
+            "after": "padding: 8px;",
+            "figmaNodeId": "211:694",
+            "devModeUrl": "https://www.figma.com/design/J3R2VCQfxw6crtOqMm76yY?node-id=211-694"
+          },
+          "hash": "sha256:a9a03c40c30198e8911f614870a1e3f7d649e274692983989d12c797d184112e"
+        }
+      ]
     }
   ]
 }

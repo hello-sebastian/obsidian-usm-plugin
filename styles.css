@@ -61,7 +61,7 @@ items and span their children's columns via --usm-col (FR-005). */
 .usm-board-header {
 	/* Fixed height of each of the three column-header rows (Activity /
 	Task / Epic). */
-	--usm-header-h: 28px;
+	--usm-header-h: 32px;
 	position: sticky;
 	top: 0;
 	z-index: 2;
@@ -118,7 +118,7 @@ shrinks to leave room for the hover-revealed add button on its right. */
 	flex: 1 1 0%;
 	min-width: 0;
 	height: var(--usm-header-h);
-	padding: 0 var(--size-4-2) 0 var(--size-4-3);
+	padding: 8px;
 	border: 1px solid color-mix(in oklch, var(--interactive-accent) 30%, var(--background-primary));
 	border-radius: var(--radius-m);
 	background-color: color-mix(in oklch, var(--interactive-accent) 8%, var(--background-primary));
