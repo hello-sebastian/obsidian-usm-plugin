@@ -1198,10 +1198,13 @@ export class BoardView extends FileView {
 	}
 
 	/**
-	 * T019 — add a release. Appends the link at the end of the body (release
-	 * order follows body order), then starts the inline edit to name it.
+	 * T019 — add a release. The button path (`afterReleasePath` null)
+	 * appends the link at the end of the body; the context-menu path inserts
+	 * it directly below the source release's link line (FR-025). Release
+	 * order follows body order; inline title editing starts on the new
+	 * release.
 	 */
-	private async handleAddRelease(_afterReleasePath: string | null): Promise<void> {
+	private async handleAddRelease(afterReleasePath: string | null): Promise<void> {
 		const file = this.file;
 		if (file === null) {
 			return;
@@ -1213,7 +1216,20 @@ export class BoardView extends FileView {
 		}
 
 		const body = await this.readBoardBody(file);
-		await addLinkToBoard(this.app, file, body.length, `- [[${this.basenameOf(newFile.path)}]]`);
+		let insertion = body.length;
+		if (afterReleasePath !== null) {
+			// FR-025: directly below the source release. A source line that
+			// is gone (deleted externally) falls back to the append position.
+			const source = parseBoardLinks(body).find(
+				(link) =>
+					link.target === afterReleasePath ||
+					link.target === afterReleasePath.replace(/\.md$/, ''),
+			);
+			if (source !== undefined) {
+				insertion = source.lineIndex + 1;
+			}
+		}
+		await addLinkToBoard(this.app, file, insertion, `- [[${this.basenameOf(newFile.path)}]]`);
 		this.renderAfterWrite(file, () => this.startInlineEditForPath(newFile.path, 'release'));
 	}
 
