@@ -46,6 +46,10 @@ The deterministic scripts never fetch Figma metadata. The session does it:
    shape the catalog's comparison stage consumes). The Figma side must never be guessed from the
    render: if the bridge cannot provide a parameter, leave it out — the catalog honestly marks it
    `missing-in-figma`, never fabricated.
+   **Also capture, per component:**
+   - `nestedElements[]` — the DEFAULT variant's nested structure: `{ name, kind, nodeId?, depth, width?, height?, borderRadius?, gap?, padding? ([l,r,t,b]), layoutMode?, fill?: { value, opacity? }, stroke?: { value, opacity? }, strokeWeight?, fontFamily?, fontStyle?, fontSize?, lineHeight?, letterSpacing?, opacity?, note? }`. Nested `INSTANCE`/`COMPONENT`/`COMPONENT_SET` nodes terminate exploration — record the node with a stop note (`note: "nested component instance — exploration stopped"`), never recurse into it. `depth` is 1-based (1 = direct child of the default variant root). This is NOT a CSS-class mapping.
+   - `variants[]` (component sets only) — one record per variant: `{ name, nodeId?, default?, parameters? }` — the variant name (`"State=Default, Variant=Ghost"`) plus its root-level captured Figma-side parameters. The default variant stays in `parameters[]` (headline comparison); `defaultVariant` carries the default variant name. Single components: omit `variants[]`/`defaultVariant`.
+   - `note?` — an honest capture/coverage note, rendered verbatim.
    **Always read the Buttons section too** — the Button (figmaNodeId `204:462`, Buttons
    section `198:287` — the documented user-confirmed deviation, audit run-20261201T003506-773721)
    is in the manifest, so every drift report covers its scope: pass the Buttons-section

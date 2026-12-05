@@ -97,6 +97,7 @@ function validatePreviewMap(raw: unknown): { ok: true; map: Record<string, unkno
 		if (t.export !== undefined && t.export !== null && !isNonEmptyString(t.export)) return { ok: false, error: `components.${id}.export must be a string or null` };
 		if (!isFixtureShape(t.fixture)) return { ok: false, error: `components.${id}.fixture must be an object or null` };
 		if (t.extractor !== undefined && t.extractor !== null && !isNonEmptyString(t.extractor)) return { ok: false, error: `components.${id}.extractor must be a string or null` };
+		if (t.compareExtractor !== undefined && t.compareExtractor !== null && !isNonEmptyString(t.compareExtractor)) return { ok: false, error: `components.${id}.compareExtractor must be a string or null` };
 		if (!isVariantSelectors(t.variantSelectors)) return { ok: false, error: `components.${id}.variantSelectors must map to non-empty strings` };
 		if (t.inlineCap !== undefined && (typeof t.inlineCap !== 'number' || t.inlineCap < 1 || t.inlineCap > 4)) return { ok: false, error: `components.${id}.inlineCap must be a number between 1 and 4` };
 		if (!isNonEmptyString(t.fallbackReason)) return { ok: false, error: `components.${id}.fallbackReason must be a non-empty string` };
@@ -136,6 +137,63 @@ function validateMetadata(raw: unknown): CatalogMetadata | null {
 				if (!isNonEmptyString(p.name)) return null;
 				for (const key of ['value', 'token', 'resolvedValue', 'provenance', 'mode'] as const) {
 					if (p[key] !== undefined && p[key] !== null && typeof p[key] !== 'string') return null;
+				}
+			}
+		}
+		if (c.defaultVariant !== undefined && c.defaultVariant !== null && typeof c.defaultVariant !== 'string') return null;
+		if (c.note !== undefined && c.note !== null && typeof c.note !== 'string') return null;
+		if (c.nestedElements !== undefined) {
+			if (!Array.isArray(c.nestedElements)) return null;
+			for (const elRaw of c.nestedElements) {
+				if (typeof elRaw !== 'object' || elRaw === null || Array.isArray(elRaw)) return null;
+				const el = elRaw as Record<string, unknown>;
+				if (!isNonEmptyString(el.name) || !isNonEmptyString(el.kind)) return null;
+				if (typeof el.depth !== 'number' || !Number.isFinite(el.depth) || el.depth < 1) return null;
+				if (el.nodeId !== undefined && el.nodeId !== null && typeof el.nodeId !== 'string') return null;
+				if (el.layoutMode !== undefined && el.layoutMode !== null && typeof el.layoutMode !== 'string') return null;
+				if (el.lineHeight !== undefined && el.lineHeight !== null && typeof el.lineHeight !== 'string') return null;
+				if (el.fontFamily !== undefined && el.fontFamily !== null && typeof el.fontFamily !== 'string') return null;
+				if (el.fontStyle !== undefined && el.fontStyle !== null && typeof el.fontStyle !== 'string') return null;
+				if (el.note !== undefined && el.note !== null && typeof el.note !== 'string') return null;
+				if (el.letterSpacing !== undefined && el.letterSpacing !== null && typeof el.letterSpacing !== 'string' && typeof el.letterSpacing !== 'number') return null;
+				for (const key of ['width', 'height', 'borderRadius', 'gap', 'strokeWeight', 'fontSize', 'opacity'] as const) {
+					if (el[key] !== undefined && el[key] !== null && typeof el[key] !== 'number') return null;
+				}
+				if (el.padding !== undefined && el.padding !== null) {
+					if (!Array.isArray(el.padding) || el.padding.length !== 4) return null;
+					if (el.padding.some((p) => typeof p !== 'number' || !Number.isFinite(p))) return null;
+				}
+				for (const key of ['fill', 'stroke'] as const) {
+					if (el[key] !== undefined && el[key] !== null) {
+						const f = el[key] as Record<string, unknown>;
+						if (typeof f !== 'object' || Array.isArray(f)) return null;
+						if (!isNonEmptyString(f.value)) return null;
+						if (f.opacity !== undefined && f.opacity !== null && typeof f.opacity !== 'number') return null;
+					}
+				}
+			}
+		}
+		if (c.variants !== undefined) {
+			if (!Array.isArray(c.variants)) return null;
+			// Variant names may repeat — the duplicated-pair case (e.g. Icon=Chevron
+			// Backward, stored twice as 25:2036/25:2040) is reported, never merged, and
+			// rendered as two panels. Only nodeId or `default` identity is unique-ish.
+			for (const vRaw of c.variants) {
+				if (typeof vRaw !== 'object' || vRaw === null || Array.isArray(vRaw)) return null;
+				const v = vRaw as Record<string, unknown>;
+				if (!isNonEmptyString(v.name)) return null;
+				if (v.nodeId !== undefined && v.nodeId !== null && typeof v.nodeId !== 'string') return null;
+				if (v.default !== undefined && typeof v.default !== 'boolean') return null;
+				if (v.parameters !== undefined) {
+					if (!Array.isArray(v.parameters)) return null;
+					for (const paramRaw of v.parameters) {
+						if (typeof paramRaw !== 'object' || paramRaw === null || Array.isArray(paramRaw)) return null;
+						const p = paramRaw as Record<string, unknown>;
+						if (!isNonEmptyString(p.name)) return null;
+						for (const key of ['value', 'token', 'resolvedValue', 'provenance', 'mode'] as const) {
+							if (p[key] !== undefined && p[key] !== null && typeof p[key] !== 'string') return null;
+						}
+					}
 				}
 			}
 		}
@@ -231,7 +289,9 @@ function attachComparisonStage(page: CatalogPage, stylesCss: string, metadata: C
 	const byId = new Map<string, { comparison: readonly ParameterVerdict[]; unparsed: readonly { header: string; line: number }[] }>();
 	for (const entry of page.entries) {
 		const targetRaw = previewMap[entry.id] as Record<string, unknown> | undefined;
-		const extractor = typeof targetRaw?.extractor === 'string' ? targetRaw.extractor : null;
+		const extractor = typeof targetRaw?.compareExtractor === 'string'
+			? targetRaw.compareExtractor
+			: (typeof targetRaw?.extractor === 'string' ? targetRaw.extractor : null);
 		// Derive the comparison classes from the rendered markup when available
 		// (the component sub-tree the user actually sees); fall back to the
 		// recorded extractor only when the preview is unavailable/empty.

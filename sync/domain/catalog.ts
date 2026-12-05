@@ -55,14 +55,64 @@ export interface CatalogMetadataScreenshot {
 	readonly relationshipToSync?: string | null;
 }
 
+export interface CatalogNestedFill {
+	/** Hex or CSS color captured from the element — never invented. */
+	readonly value: string;
+	readonly opacity?: number | null;
+}
+
+/** One nested element captured for the default variant — never descended past nested instances/components. */
+export interface CatalogNestedElement {
+	readonly name: string;
+	/** Figma node type (INSTANCE, FRAME, TEXT, SLOT, VECTOR, …) — recorded verbatim. */
+	readonly kind: string;
+	readonly nodeId?: string | null;
+	/** 1-based depth: 1 = direct child of the default variant root. */
+	readonly depth: number;
+	readonly width?: number | null;
+	readonly height?: number | null;
+	readonly borderRadius?: number | null;
+	readonly gap?: number | null;
+	/** [left, right, top, bottom] — absent fields stay honestly absent. */
+	readonly padding?: readonly [number, number, number, number] | null;
+	readonly layoutMode?: string | null;
+	readonly fill?: CatalogNestedFill | null;
+	readonly stroke?: CatalogNestedFill | null;
+	readonly strokeWeight?: number | null;
+	readonly fontFamily?: string | null;
+	readonly fontStyle?: string | null;
+	readonly fontSize?: number | null;
+	readonly lineHeight?: string | null;
+	readonly opacity?: number | null;
+	readonly letterSpacing?: number | string | null;
+	/** Honest stop note for nested instances/components (and any capture caveat). */
+	readonly note?: string | null;
+}
+
+/** Per-variant record — Figma-side parameters captured per variant (default variant also lands in `parameters`). */
+export interface CatalogVariantRecord {
+	readonly name: string;
+	readonly nodeId?: string | null;
+	readonly default?: boolean;
+	readonly parameters?: readonly CatalogMetadataParameter[];
+}
+
 export interface CatalogMetadataComponent {
 	readonly nodeId: string;
 	readonly name: string;
 	readonly kind?: string;
 	readonly nested?: unknown;
 	readonly devModeUrl?: string;
+	/** Name of the default variant (component sets) — absent for single components. */
+	readonly defaultVariant?: string | null;
 	/** Optional — metadata without parameters renders the Figma side honestly as unknown. */
 	readonly parameters?: readonly CatalogMetadataParameter[];
+	/** Nested elements of the DEFAULT variant — instances/components recorded as instances, never descended. */
+	readonly nestedElements?: readonly CatalogNestedElement[];
+	/** Per-variant captured parameters (component sets). Absent for single components. */
+	readonly variants?: readonly CatalogVariantRecord[];
+	/** Honest capture note (coverage caveat, deduplication, stop rule) — rendered verbatim. */
+	readonly note?: string | null;
 	/** Optional — absent → the screenshot region honestly marks provenance incomplete. */
 	readonly screenshot?: CatalogMetadataScreenshot | null;
 }
@@ -129,6 +179,8 @@ export interface PreviewResult {
 export interface CatalogEntry {
 	readonly id: string;
 	readonly name: string;
+	/** Session-side metadata component for this entry's node — null when absent (honest unknown). */
+	readonly metadata: CatalogMetadataComponent | null;
 	readonly status: CatalogEntryStatus;
 	readonly productStatus: 'unknown';
 	readonly variantCoverage: VariantCoverage;
@@ -255,9 +307,11 @@ function figmaReferenceFor(
 function entryOf(c: ComponentEntry, order: number, metadata: CatalogMetadata | null | undefined): CatalogEntry {
 	const reference = figmaReferenceFor(c.figmaNodeId, metadata);
 	const isUnmapped = c.figmaNodeId === null;
+	const meta = c.figmaNodeId ? (metadataByNodeId(metadata).get(c.figmaNodeId) ?? null) : null;
 	return {
 		id: c.id,
 		name: c.name,
+		metadata: meta,
 		status: isUnmapped ? 'unmapped' : c.syncStatus,
 		productStatus: 'unknown',
 		variantCoverage: c.variantCoverage,
@@ -278,6 +332,7 @@ function metadataOnlyEntry(comp: CatalogMetadataComponent, order: number, metada
 	return {
 		id: comp.nodeId,
 		name: comp.name,
+		metadata: comp,
 		status: 'unmapped',
 		productStatus: 'unknown',
 		variantCoverage: 'none',
@@ -1808,10 +1863,37 @@ th { color: var(--catalog-muted); font-weight: 600; }
 .preview-fallback p { margin: 0; }
 .preview-marker { border: 1px solid var(--catalog-accent); border-radius: 6px; color: var(--catalog-fg); padding: 8px 12px; margin: 8px 0; font-size: 0.85rem; }
 .more-variants { color: var(--catalog-muted); font-size: 0.85rem; margin: 8px 0; }
+.capture-note { color: var(--catalog-muted); font-size: 0.85rem; font-style: italic; margin: 8px 0; }
+.variant-panel { margin: 8px 0; border: 1px solid var(--catalog-border); border-radius: 8px; background: var(--catalog-bg); padding: 6px 12px; }
+.variant-panel summary { cursor: pointer; font-weight: 600; font-size: 0.95rem; display: flex; align-items: center; gap: 8px; padding: 6px 0; list-style: none; }
+.variant-panel summary::-webkit-details-marker { display: none; }
+.variant-panel summary::before { content: '›'; display: inline-block; transition: transform 0.12s ease; color: var(--catalog-muted); margin-right: 6px; }
+.variant-panel[open] summary::before { transform: rotate(90deg); }
+.variant-default { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--catalog-accent); border: 1px solid var(--catalog-accent); border-radius: 6px; padding: 1px 6px; }
+.variant-note { color: var(--catalog-muted); font-size: 0.8rem; margin: 4px 0 6px; }
+.variant-panel .variant-params { margin-bottom: 8px; }
+.variant-params { display: grid; grid-template-columns: 1fr; gap: 2px; margin: 0; }
+.variant-row { display: grid; grid-template-columns: 140px 1fr; gap: 8px; font-size: 0.85rem; }
+.variant-row dt { color: var(--catalog-muted); }
+.variant-row dd { margin: 0; font-family: var(--font-monospace, ui-monospace, monospace); }
+.nested-elements { list-style: none; padding: 0; margin: 6px 0 0; }
+.nested-elements li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; padding: 6px 10px; border: 1px solid var(--catalog-border); border-radius: 6px; margin: 4px 0; font-size: 0.85rem; }
+.nested-elements .nested-name { font-weight: 600; }
+.nested-elements .nested-kind { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--catalog-accent); }
+.nested-elements .nested-depth { color: var(--catalog-muted); font-size: 0.75rem; }
+.nested-elements .nested-props { color: var(--catalog-muted); font-family: var(--font-monospace, ui-monospace, monospace); font-size: 0.8rem; }
+.nested-elements .nested-stop .nested-props { color: var(--catalog-muted); }
+.nested-note { color: var(--catalog-muted); font-size: 0.8rem; margin: 2px 0 6px; }
 .warnings { font-size: 0.85rem; }
 .warnings li { color: var(--catalog-fg); }
 .zero-components { text-align: center; color: var(--catalog-muted); border: 1px dashed var(--catalog-border); border-radius: 8px; padding: 32px; margin: 16px 0; }
 `;
+
+function renderEntryDefaultVariant(entry: CatalogEntry): string {
+	const def = entry.metadata?.defaultVariant;
+	if (!def) return '';
+	return `<div><dt>default variant</dt><dd>${escapeHtml(def)}</dd></div>`;
+}
 
 function renderEntryHeader(entry: CatalogEntry): string {
 	const ref = entry.figmaReference;
@@ -1832,6 +1914,7 @@ function renderEntryHeader(entry: CatalogEntry): string {
 <div><dt>variant coverage</dt><dd>${escapeHtml(entry.variantCoverage)}</dd></div>
 <div><dt>code location</dt><dd class="code-location">${codeLocation}</dd></div>
 <div><dt>figma reference</dt><dd>${refLink}</dd></div>
+${renderEntryDefaultVariant(entry)}
 </dl>`;
 }
 
@@ -1868,6 +1951,104 @@ function renderPreviewRegion(preview: PreviewResult | null): string {
 	const hidden = preview.hiddenVariantCount ?? 0;
 	const more = hidden > 0 ? `\n<p class="more-variants">+${hidden} more</p>` : '';
 	return `<h3>live preview</h3>\n${marker}${figures}${more}`;
+}
+
+function formatNestedFill(f: CatalogNestedFill | null | undefined): string | null {
+	if (!f || !f.value) return null;
+	const op = f.opacity === undefined || f.opacity === null || f.opacity === 1 ? '' : ` @ ${f.opacity}`;
+	return `${f.value}${op}`;
+}
+
+function formatNestedPadding(p: readonly [number, number, number, number] | null | undefined): string | null {
+	if (!p) return null;
+	const [l, r, t, b] = p;
+	if (l === 0 && r === 0 && t === 0 && b === 0) return null;
+	if (t === b && l === r) return t === l ? `${t}px` : `${t}px ${l}px`;
+	return `${t}px ${r}px ${b}px ${l}px`;
+}
+
+function formatNestedProps(n: CatalogNestedElement): string {
+	const parts: string[] = [];
+	if (n.width !== undefined && n.width !== null && n.height !== undefined && n.height !== null) {
+		parts.push(`${n.width}×${n.height}`);
+	} else if (n.width !== undefined && n.width !== null) {
+		parts.push(`${n.width}×`);
+	} else if (n.height !== undefined && n.height !== null) {
+		parts.push(`×${n.height}`);
+	}
+	if (n.borderRadius) parts.push(`radius ${n.borderRadius}px`);
+	if (n.gap) parts.push(`gap ${n.gap}px`);
+	const pad = formatNestedPadding(n.padding);
+	if (pad) parts.push(`padding ${pad}`);
+	if (n.layoutMode) parts.push(n.layoutMode.toLowerCase());
+	const fill = formatNestedFill(n.fill);
+	if (fill) parts.push(`fill ${fill}`);
+	const stroke = formatNestedFill(n.stroke);
+	if (stroke) parts.push(`stroke ${stroke}${n.strokeWeight ? ` ${n.strokeWeight}px` : ''}`);
+	if (n.strokeWeight && !stroke) parts.push(`stroke-width ${n.strokeWeight}px`);
+	if (n.fontFamily) parts.push(`${n.fontFamily}${n.fontStyle ? ` ${n.fontStyle}` : ''}${n.fontSize ? ` ${n.fontSize}px` : ''}`);
+	if (n.lineHeight) parts.push(`line-height ${n.lineHeight}`);
+	if (n.opacity !== undefined && n.opacity !== null && n.opacity !== 1) parts.push(`opacity ${n.opacity}`);
+	return parts.join(' · ');
+}
+
+/**
+ * Render the nested-elements inventory (default variant) — the captured
+ * structure inside the component, honestly listed: kind, depth, and the
+ * captured props. Nested instances/components are recorded as instances with
+ * their stop note — never descended, never fabricated. This is NOT a CSS-class
+ * mapping; it shows what was captured, not what renders.
+ */
+export function renderNestedElements(comp: CatalogMetadataComponent | null): string {
+	if (!comp) {
+		return '<h3>nested elements</h3>\n<div class="placeholder">nested elements: no session-side metadata</div>';
+	}
+	if (!comp.nestedElements || comp.nestedElements.length === 0) {
+		return '<h3>nested elements</h3>\n<div class="placeholder">nested elements: none captured</div>';
+	}
+	const defaultNote = comp.defaultVariant ? `: ${escapeHtml(comp.defaultVariant)}` : '';
+	const items = comp.nestedElements.map((n) => {
+		const props = formatNestedProps(n);
+		const isStop = n.note !== undefined && n.note !== null && (n.kind === 'INSTANCE' || n.kind === 'COMPONENT' || n.kind === 'COMPONENT_SET');
+		const stop = isStop ? `<span class="cell-note">${escapeHtml(n.note ?? '')}</span>` : '';
+		const propsLine = props ? `<span class="nested-props">${escapeHtml(props)}</span>` : '';
+		return `<li class="nested-element${isStop ? ' nested-stop' : ''}"><span class="nested-name">${escapeHtml(n.name)}</span><span class="nested-kind">${escapeHtml(n.kind)}</span><span class="nested-depth">depth ${n.depth}</span>${propsLine}${stop}</li>`;
+	}).join('\n');
+	return `<h3>nested elements — default variant${defaultNote}</h3>\n<p class="nested-note">captured structure of the default variant only; nested instances are recorded as instances, never descended</p>\n<ul class="nested-elements">\n${items}\n</ul>`;
+}
+
+function formatVariantParams(params: readonly CatalogMetadataParameter[] | undefined): string {
+	if (!params || params.length === 0) return '<span class="cell-missing">no parameters captured</span>';
+	return params.map((p) => {
+		const v = p.value ?? p.resolvedValue ?? null;
+		return `<div class="variant-row"><dt>${escapeHtml(p.name)}</dt><dd>${v === null ? '<span class="cell-missing">not captured</span>' : escapeHtml(v)}</dd></div>`;
+	}).join('\n');
+}
+
+/**
+ * Render the per-variant inventory (component sets) — one <details> per
+ * captured variant holding that variant's captured Figma-side parameters.
+ * The default variant is open; the rest are collapsed. No JavaScript — the
+ * page stays a static, self-contained document. Live preview still renders
+ * only the default variant; the panels honestly show what was captured per
+ * variant. Default parameters for the headline comparison stay in the
+ * default variant only.
+ */
+export function renderVariantSwitcher(comp: CatalogMetadataComponent | null, entryId: string): string {
+	if (!comp || !comp.variants || comp.variants.length === 0) {
+		const note = comp?.note;
+		return note ? `<p class="capture-note">capture note: ${escapeHtml(note)}</p>` : '';
+	}
+	const defaultIndex = Math.max(0, comp.variants.findIndex((v) => v.default === true));
+	const defName = comp.defaultVariant ?? comp.variants[defaultIndex]?.name ?? '';
+	const panels = comp.variants.map((v, i) => {
+		const isDefault = i === defaultIndex;
+		const open = isDefault ? ' open' : '';
+		const badge = isDefault ? '<span class="variant-default">default</span>' : '';
+		return `<details class="variant-panel" data-variant-index="${i}"${open}>\n<summary>${escapeHtml(v.name)} ${badge}</summary>\n<p class="variant-note">Figma-side root parameters — captured for this variant. Live preview renders only the default variant (${escapeHtml(defName)}).</p>\n<dl class="variant-params">${formatVariantParams(v.parameters)}</dl>\n</details>`;
+	}).join('\n');
+	const note = comp.note ? `<p class="capture-note">capture note: ${escapeHtml(comp.note)}</p>` : '';
+	return `<div class="variant-switcher" data-component-id="${escapeHtml(entryId)}">\n<h3>variants — captured Figma-side parameters</h3>\n${panels}\n${note}</div>`;
 }
 
 /**
@@ -1964,6 +2145,8 @@ function renderSection(entry: CatalogEntry): string {
 	return `<section id="${escapeHtml(anchorFor(entry.id))}" data-anchor="${escapeHtml(anchorFor(entry.id))}" data-component-id="${escapeHtml(entry.id)}" data-status="${escapeHtml(entry.status)}" data-verdict="${escapeHtml(verdict)}">
 ${renderEntryHeader(entry)}
 ${renderPreviewRegion(entry.preview)}
+${renderVariantSwitcher(entry.metadata, entry.id)}
+${renderNestedElements(entry.metadata)}
 ${renderComparisonRegion(entry.comparison, entry.unparsed)}
 ${renderScreenshotRegion(entry.screenshot)}
 ${renderSyncRegion(entry.sync)}

@@ -23,6 +23,7 @@ function entry(overrides: Partial<CatalogEntry> = {}): CatalogEntry {
 	return {
 		id: 'story',
 		name: 'Story',
+		metadata: null,
 		status: 'unknown',
 		productStatus: 'unknown',
 		variantCoverage: 'none',

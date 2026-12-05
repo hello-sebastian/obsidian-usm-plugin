@@ -1,7 +1,7 @@
 {
   "defaultInlineCap": 4,
   "fallbackReason": "no renderable target for this component",
-  "note": "T010 \u2014 verified against the real repo (all 9 components). Rendered (7): story, chips, top-instance, task-column, release-header, release, add-button. Honest preview-unavailable (2): icon-frame (no discrete icon-frame sub-tree \u2014 icons render via the obsidian setIcon helper as inline SVG, which the jsdom harness cannot render); button (dialogs-based, Modal runtime). All renders are nondeterministic:false (byte-identical across two renders). Fixture shapes and the render/extraction contract are documented in specs/005-design-system-catalog/contracts/catalog-cli.md (Fixture contract) \u2014 the per-project knowledge lives in sync/scripts/fixture-adapters.ts (kind, module, export, fixture, context), this map stays project-agnostic data. Top-instance and add-button extract the whole `.usm-header-cell--activity` cell (pill + link + add button) with real header links, so hover/link affordances stay reachable; the default comparison scope is the rendered root element. add-story buttons render with inert handlers (button visible, never fired). Icons render as honest `usm-stub-icon` placeholders. variantSelectors intentionally empty: no component exposes a stable recorded variant selector beyond the default render.",
+  "note": "T010 — verified against the real repo (all 9 components). Rendered (7): story, chips, top-instance, task-column, release-header, release, add-button. Honest preview-unavailable (2): icon-frame (no discrete icon-frame sub-tree — icons render via the obsidian setIcon helper as inline SVG, which the jsdom harness cannot render); button (dialogs-based, Modal runtime). All renders are nondeterministic:false (byte-identical across two renders). Fixture shapes and the render/extraction contract are documented in specs/005-design-system-catalog/contracts/catalog-cli.md (Fixture contract) — the per-project knowledge lives in sync/scripts/fixture-adapters.ts (kind, module, export, fixture, context), this map stays project-agnostic data. Top-instance and add-button extract the whole `.usm-header-cell--activity` cell (pill + link + add button) with real header links, so hover/link affordances stay reachable; the default comparison scope is the rendered root element. add-story buttons render with inert handlers (button visible, never fired). Icons render as honest `usm-stub-icon` placeholders. variantSelectors intentionally empty: no component exposes a stable recorded variant selector beyond the default render. The button is dialogs-based (Modal runtime) — it previews honestly as unavailable, but its comparison stage reads the recorded Ghost-variant class (.usm-add-story-btn via compareExtractor) so real code-side declarations show up as comparison rows.",
   "components": {
     "story": {
       "module": "src/ui/story-card.ts",
@@ -396,7 +396,8 @@
       "extractor": null,
       "variantSelectors": {},
       "inlineCap": 4,
-      "fallbackReason": "Button is dialogs-based (Modal runtime); cannot render under the jsdom preview harness"
+      "fallbackReason": "Button is dialogs-based (Modal runtime); cannot render under the jsdom preview harness",
+      "compareExtractor": ".usm-add-story-btn"
     }
   }
 }

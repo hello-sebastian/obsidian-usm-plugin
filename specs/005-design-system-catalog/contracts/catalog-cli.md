@@ -20,9 +20,14 @@
 3. Render each component via the preview stage (jsdom harness — `sync/scripts/catalog-runner.ts` bundled by esbuild at generation time, imported dynamically); never fail the page for a single component's preview failure — the entry degrades (`preview-error`/`renders-nothing`/`preview-unavailable`; a missing/undeclared fixture is `preview-unavailable` with `reason: "missing-fixture"`). Recursion: a preview that itself renders a cataloged component is shown as static markup (depth cap 1); nested-component failure is contained per entry.
 4. Extract code-side styles for each component (R-4).
 5. Compare with Figma-side parameters (R-7) — parameter list = union of code-side and Figma-side, sorted alphabetically by name; `unknown` when metadata is absent or lacks parameters. Recompute drift via the 004 pure `computeDrift` (same inputs the skill passes) — never re-implemented; when metadata is absent, fall back to an honest local rule (`fresh = hashManifest(manifest) === syncState.manifestHash`, per-component status from sync-state.json, `manifest-hash-mismatch` when `!fresh`, Figma side `unknown` with reason "metadata not passed"). Never invent timestamp-based staleness.
-6. Build the page (D-3) — a **zero-component manifest produces a valid page** (header + empty entry list + explicit `zero components` marker, exit 0) — write atomically via `sync/lib/io.ts`'s `writeAtomic(path, content)` (temp + rename in the output directory).
-7. On write/rename failure or any unrecoverable error → exit non-zero, report, and **do not overwrite an existing good page** (FR-004/FR-059).
-8. Print one JSON summary to stdout: `{ status: "ok", out, entries, warnings, staleCount, mismatchCount, unknownCount, previewErrors }`.
+6. The comparison stage derives the component's classes from the rendered markup when the preview renders (root classes only); otherwise from `compareExtractor` (falling back to `extractor`). The per-entry page render also shows:
+   - a **nested-elements inventory** (default variant) — the captured structure inside the component (name, kind, depth, captured props), honestly listed. Nested instances/components are recorded as instances with a stop note and never descended. This is NOT a CSS-class mapping.
+   - a **per-variant parameter inventory** (component sets) — one `<details>` panel per captured variant holding that variant's captured Figma-side root parameters; the default variant is open. Live preview still renders only the default variant; the panels never imply a fabricated variant render.
+   - a **capture note** (`note`) rendered verbatim when the metadata carries one.
+
+7. Build the page (D-3) — a **zero-component manifest produces a valid page** (header + empty entry list + explicit `zero components` marker, exit 0) — write atomically via `sync/lib/io.ts`'s `writeAtomic(path, content)` (temp + rename in the output directory).
+8. On write/rename failure or any unrecoverable error → exit non-zero, report, and **do not overwrite an existing good page** (FR-004/FR-059).
+9. Print one JSON summary to stdout: `{ status: "ok", out, entries, warnings, staleCount, mismatchCount, unknownCount, previewErrors }`.
 
 ## Exit codes
 
@@ -63,6 +68,7 @@ Each entry in the preview map (`sync/scripts/catalog-preview-map.json`) carries:
 | `export` | string | the renderer or factory (e.g. `BoardRenderer`) |
 | `fixture` | object | a **checked-in, synthetic, deterministic** fixture: fixed timestamp `2026-01-01T00:00:00Z`, no `Date.now()`, no vault content; the fixture shape is a property of the per-project fixture adapter (`sync/scripts/fixture-adapters.ts`), not of the runner. Absent/invalid fixture → `preview-unavailable` with `reason: "missing-fixture"` |
 | `extractor` | string \| null | the selector to extract — the outermost element the user sees (e.g. `.usm-header-cell--activity`), never a contained sub-element. `null` → the entry is a honest `preview-unavailable` (`reason: "no-extractor"`) |
+| `compareExtractor` | string \| null | optional — the selector to use for the comparison-stage code-side extraction when the preview is unavailable (markup absent). Falls back to `extractor`; `null` → no code-side comparison rows |
 | `variantSelectors` | object | per-variant selectors (default empty — no component exposes a stable recorded variant selector beyond the default render) |
 | `inlineCap` | number | ≤ 4 |
 | `fallbackReason` | string | reason surfaced when the entry cannot render |
@@ -76,8 +82,11 @@ Hard rules:
   no other fixture is injectable.
 - Inert handlers: rendered components carry `onAddStory`/`onAddHierarchy`/`onAddRelease` (and any
   equivalent) as inert callbacks — the buttons render and are visible, never fired.
-- Honest icons: `setIcon` renders a labeled `usm-stub-icon` placeholder (never a fabricated
-  glyph — the stub has no icon set).
+- Honest icons: `setIcon` renders the matching glyph (lucide-style stroke, same family as
+  Obsidian's built-in set) for the icons the plugin uses (`plus`, `chevron-down`,
+  `chevron-right`), so the preview shows the real glyph and the CSS sizing rules fire. Icons
+  outside that set stay an honest labeled `usm-stub-icon` placeholder — the stub has no icon
+  set beyond those, never a fabricated glyph.
 - Extraction is whole-cell-context: extract the cell the user sees, with real link context
   (`headerLinks`) so hover/link affordances stay reachable in the preview. The default
   comparison scope is the rendered root element — the component's own declarations; contained

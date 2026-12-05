@@ -131,6 +131,28 @@ describe('catalog CLI — exit 1 invalid inputs', () => {
 });
 
 describe('catalog CLI — exit 1 missing/invalid inputs (extra)', () => {
+	it('invalid --figma metadata — nestedElements/variants → exit 1, no page write', () => {
+		const bad = join(dir, 'bad-nested-meta.json');
+		writeFileSync(bad, JSON.stringify({
+			fileKey: 'AAAAAAAAAAAAAAAAAAAAAA',
+			nodeId: '200:101',
+			components: [{
+				nodeId: '200:101',
+				name: 'Story',
+				nestedElements: [{ name: 'Bad', kind: 'FRAME', depth: 0 }],
+			}],
+		}));
+		const r = run([
+			'--manifest', FIXTURE_MANIFEST,
+			'--state', FIXTURE_STATE,
+			'--figma', bad,
+			'--preview-map', PREVIEW_MAP,
+			'--out', join(dir, 'out'),
+		]);
+		expect(r.code).toBe(1);
+		expect(existsSync(join(dir, 'out', 'index.html'))).toBe(false);
+	});
+
 	it('missing --manifest file → exit 1, no page write', () => {
 		const r = run([
 			'--manifest', join(dir, 'does-not-exist.json'),
@@ -354,7 +376,7 @@ describe('catalog CLI — T004 comparison derived from rendered markup', () => {
 });
 
 describe('catalog CLI — parameter comparison (T013)', () => {
-	it('comparison table present per entry; honest states; button shows no parameters, never a fabricated match', () => {
+	it('comparison table present per entry; honest states; button shows real code-side rows, never a fabricated match', () => {
 		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
 		expect(r.code).toBe(0);
 		const html = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
@@ -365,10 +387,12 @@ describe('catalog CLI — parameter comparison (T013)', () => {
 		expect(story).toContain('data-verdict="missing-in-code"');
 		expect(story).not.toContain('data-verdict="match"');
 
-		// button: metadata present but carries no parameters + no extractor selectors → honest marker
+		// button: metadata carries no parameters, but the recorded Ghost-variant class
+		// feeds real code-side rows — honest missing-in-figma, never a fabricated match
 		const button = html.slice(html.indexOf('id="component-button"'));
-		expect(button).not.toContain('comparison-table');
-		expect(button).toContain('no parameters to compare');
+		expect(button).toContain('comparison-table');
+		expect(button).toContain('missing-in-figma');
+		expect(button).not.toContain('data-verdict="match"');
 	});
 
 	it('metadata absent → every code-side row unknown with "metadata not passed"; no match anywhere', () => {
@@ -424,9 +448,11 @@ describe('catalog CLI — parameter comparison (T013)', () => {
 		}
 		// token + resolvedValue propagate too (color: --text-muted → #555555)
 		expect(iconFrame).toContain('--text-muted → #555555');
-		// honest absence — no parameters anywhere → markers stay honest (never match)
+		// button: preview unavailable (Modal runtime) but the recorded Ghost class feeds
+		// real code-side rows — no Figma-side parameters → honest missing-in-figma, never a match
 		const button = html.slice(html.indexOf('id="component-button"'));
-		expect(button).toContain('no parameters to compare');
+		expect(button).toContain('comparison-table');
+		expect(button).toContain('missing-in-figma');
 		expect(button).not.toContain('data-verdict="match"');
 	});
 
