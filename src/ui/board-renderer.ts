@@ -49,6 +49,7 @@ import type { GridModel, StoryEntry } from '../domain/types';
 import { UNASSIGNED, cellKey, normalizeKey } from '../domain/types';
 import { t } from './en';
 import { createStoryCard } from './story-card';
+import type { ContextMenuTarget } from './context-menu';
 import { startDrag, type DragMoveInfo, type SlotHighlight, type SlotHighlightKind } from './drag-drop';
 
 /** The four header levels that can carry a wikilink value (FR-007). */
@@ -224,6 +225,15 @@ export class BoardRenderer {
 
 	/** Called when the release add button is clicked (T019). */
 	private readonly onAddRelease: ((afterReleasePath: string | null) => void) | undefined;
+
+	/**
+	 * Called on an object's `contextmenu` event (T020, US4): the view builds
+	 * and shows the typed native menu. Undefined → headers/cards are inert
+	 * for right-click (the container-level suppressor still applies).
+	 */
+	private readonly onContextMenu:
+		| ((evt: MouseEvent, target: ContextMenuTarget) => void)
+		| undefined;
 
 	/** Flattened leaf columns of the last render (T013); set by `render`. */
 	private renderedColumns: EpicColumnInfo[] = [];
@@ -425,6 +435,10 @@ export class BoardRenderer {
 			sourcePath: string,
 		) => void,
 		onAddRelease?: (afterReleasePath: string | null) => void,
+		onContextMenu?: (
+			evt: MouseEvent,
+			target: ContextMenuTarget,
+		) => void,
 	) {
 		this.containerEl = containerEl;
 		this.openLink = openLink ?? (() => {});
@@ -436,6 +450,7 @@ export class BoardRenderer {
 		this.onAddStory = onAddStory;
 		this.onAddHierarchy = onAddHierarchy;
 		this.onAddRelease = onAddRelease;
+		this.onContextMenu = onContextMenu;
 	}
 
 	/**
@@ -787,6 +802,9 @@ export class BoardRenderer {
 				this.openLink(linkPath);
 			}
 		});
+		// Typed context menu (T020, US4) — the label itself is the object's
+		// title (UNASSIGNED never reaches here: no linkPath).
+		this.wireContextMenu(headerEl, level, linkPath, label);
 	}
 
 	/**
@@ -901,6 +919,11 @@ export class BoardRenderer {
 		if (drag !== undefined) {
 			this.cardOps.set(card, { entry, sourceCellKey });
 		}
+		// Typed context menu (T020, US4). Broken-link cards are inert
+		// (FR-012): there is no note to act on.
+		if (!entry.isBroken && entry.targetPath !== null) {
+			this.wireContextMenu(card, 'story', entry.targetPath, entry.title);
+		}
 	}
 
 
@@ -913,6 +936,30 @@ export class BoardRenderer {
 		if (label !== null) {
 			label.setAttribute('data-usm-path', path);
 		}
+	}
+
+	/**
+	 * Wire the typed context menu on an object element (T020, US4):
+	 * `contextmenu` → `preventDefault()` → view-supplied native menu.
+	 * Inert (no listener) when the view supplies no menu handler, when
+	 * the object has no resolved note path (UNASSIGNED sentinel, plain
+	 * text), or for broken-link story cards (FR-012 — nothing to act on).
+	 */
+	private wireContextMenu(
+		el: HTMLElement,
+		kind: ContextMenuTarget['kind'],
+		path: string,
+		title: string,
+	): void {
+		if (this.onContextMenu === undefined) {
+			return;
+		}
+		const onContextMenu = this.onContextMenu;
+		el.addEventListener('contextmenu', (evt) => {
+			evt.preventDefault();
+			evt.stopPropagation();
+			onContextMenu(evt, { kind, path, title });
+		});
 	}
 
 	/**

@@ -42,6 +42,12 @@ import {
 	UNTITLED,
 } from '../domain/templates';
 import { startInlineEdit } from '../ui/inline-edit';
+import {
+	buildObjectMenu,
+	showObjectContextMenu,
+	type ContextMenuTarget,
+} from '../ui/context-menu';
+import { openInSplitView } from '../ui/split-view';
 import type { AddStoryInfo } from '../ui/board-renderer';
 import {
 	readBoardConfig,
@@ -359,10 +365,9 @@ export class BoardView extends FileView {
 		const container = this.contentEl.createDiv({ cls: 'usm-board-map' });
 		this.mapContainerEl = container;
 
-		// Read-only (T020, FR-015): suppress the native context menu on the
-		// map so no mutation actions (cut/copy/paste, etc.) are offered.
-		// The map is a navigation surface; editing happens in the standard
-		// Markdown editor.
+		// Suppress the native context menu on empty map areas (T020, FR-015):
+		// objects carry their own typed menu (onObjectContextMenu, which
+		// stopPropagation()s before this fires); blank space offers nothing.
 		container.addEventListener('contextmenu', (evt) => {
 			evt.preventDefault();
 		});
@@ -377,7 +382,7 @@ export class BoardView extends FileView {
 		};
 		// Measure the render duration for the debug panel (T022, FR-020).
 		const renderStart = performance.now();
-		new BoardRenderer(container, openLink, this.onStoryDrop, this.onEpicDrop, this.onTaskDrop, this.onActivityDrop, this.onReleaseDrop, this.onAddStory, this.onAddHierarchy, this.onAddRelease).render(this.model);
+		new BoardRenderer(container, openLink, this.onStoryDrop, this.onEpicDrop, this.onTaskDrop, this.onActivityDrop, this.onReleaseDrop, this.onAddStory, this.onAddHierarchy, this.onAddRelease, this.onObjectContextMenu).render(this.model);
 		this.lastRenderMs = performance.now() - renderStart;
 		container.scrollTop = scrollTop;
 		container.scrollLeft = scrollLeft;
@@ -482,6 +487,29 @@ export class BoardView extends FileView {
 		void this.handleAddRelease(afterReleasePath).catch((err: unknown) => {
 			console.error('USM: release addition failed', err);
 		});
+	};
+
+	/**
+	 * Bound handler for the renderer's context-menu callback (T020,
+	 * US4): builds the per-type action list and shows the native menu
+	 * at the event position. Edit opens the file in the split view's
+	 * right pane (T009, R-01); Add release runs the US3 release-addition
+	 * flow (T019). Rename/Duplicate/Delete join as US5/US6/US7 land
+	 * (T021/T022/T024) — unwired actions are never rendered.
+	 */
+	private readonly onObjectContextMenu = (
+		evt: MouseEvent,
+		target: ContextMenuTarget,
+	): void => {
+		const actions = buildObjectMenu(target.kind, target, {
+			edit: (menuTarget) => this.handleMenuEdit(menuTarget.path),
+			addRelease: (menuTarget) => {
+				void this.handleAddRelease(menuTarget.path).catch((err: unknown) => {
+					console.error('USM: release addition failed', err);
+				});
+			},
+		});
+		showObjectContextMenu(evt, actions);
 	};
 
 	/**
@@ -1187,6 +1215,21 @@ export class BoardView extends FileView {
 		const body = await this.readBoardBody(file);
 		await addLinkToBoard(this.app, file, body.length, `- [[${this.basenameOf(newFile.path)}]]`);
 		this.renderAfterWrite(file, () => this.startInlineEditForPath(newFile.path, 'release'));
+	}
+
+	/**
+	 * Context-menu Edit (T020, US4 / US8): open the object's note in the
+	 * split view's right pane (research R-01). A missing file (broken
+	 * link deleted externally) is a no-op — rendering stays crash-free.
+	 */
+	private handleMenuEdit(path: string): void {
+		const file = this.app.vault.getAbstractFileByPath(path) as TFile | null;
+		if (file === null) {
+			return;
+		}
+		void openInSplitView(this.app, file).catch((err: unknown) => {
+			console.error('USM: split-view open failed', err);
+		});
 	}
 
 	/**

@@ -101,7 +101,7 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 
 **Independent Test**: Right-click a story, an epic, a task, an activity, and a release; verify each menu contains the specified actions. **Edit and Add-release menu actions are independently testable at P1** — they behave as specified without any other story. **Rename/Duplicate/Delete menu actions depend on the US5/US6/US7 flows** (T021/T022/T024) and are verified once those phases are complete.
 
-- [ ] T020 [US4] Implement the context menu module — per-type native `Menu` builder (Story / Epic-Task-Activity / Release item lists) and wiring in src/obsidian/board-view.ts: `contextmenu` event → `preventDefault()` → `Menu.showAtMouseEvent`; Edit opens the file via src/ui/split-view.ts (T009); Add release calls the release-addition flow from US3 (T019); Rename/Duplicate/Delete call the flows wired in US5/US6/US7 (T021/T022/T024) (research R-07, [R-01](#r-01))
+- [X] T020 [US4] Implement the context menu module — per-type native `Menu` builder (Story / Epic-Task-Activity / Release item lists) and wiring in src/obsidian/board-view.ts: `contextmenu` event → `preventDefault()` → `Menu.showAtMouseEvent`; Edit opens the file via src/ui/split-view.ts (T009); Add release calls the release-addition flow from US3 (T019); Rename/Duplicate/Delete call the flows wired in US5/US6/US7 (T021/T022/T024) (research R-07, [R-01](#r-01))
 
 **Checkpoint**: User Story 4 is functional for Edit and Add-release; Rename/Duplicate/Delete complete with US5/US6/US7
 
