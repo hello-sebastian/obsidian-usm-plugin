@@ -382,7 +382,7 @@ export class BoardView extends FileView {
 		};
 		// Measure the render duration for the debug panel (T022, FR-020).
 		const renderStart = performance.now();
-		new BoardRenderer(container, openLink, this.onStoryDrop, this.onEpicDrop, this.onTaskDrop, this.onActivityDrop, this.onReleaseDrop, this.onAddStory, this.onAddHierarchy, this.onAddRelease, this.onObjectContextMenu).render(this.model);
+		new BoardRenderer(container, openLink, this.onStoryDrop, this.onEpicDrop, this.onTaskDrop, this.onActivityDrop, this.onReleaseDrop, this.onAddStory, this.onAddHierarchy, this.onAddRelease, this.onObjectContextMenu, this.onObjectRename).render(this.model);
 		this.lastRenderMs = performance.now() - renderStart;
 		container.scrollTop = scrollTop;
 		container.scrollLeft = scrollLeft;
@@ -494,12 +494,14 @@ export class BoardView extends FileView {
 	 * US4): builds the per-type action list and shows the native menu
 	 * at the event position. Edit opens the file in the split view's
 	 * right pane (T009, R-01); Add release runs the US3 release-addition
-	 * flow (T019). Rename/Duplicate/Delete join as US5/US6/US7 land
-	 * (T021/T022/T024) — unwired actions are never rendered.
+	 * flow (T019); Rename starts the inline editor on the object's title
+	 * element (T021, FR-030). Duplicate/Delete join as US6/US7 land
+	 * (T022/T024) — unwired actions are never rendered.
 	 */
 	private readonly onObjectContextMenu = (
 		evt: MouseEvent,
 		target: ContextMenuTarget,
+		titleEl: HTMLElement,
 	): void => {
 		const actions = buildObjectMenu(target.kind, target, {
 			edit: (menuTarget) => this.handleMenuEdit(menuTarget.path),
@@ -508,8 +510,20 @@ export class BoardView extends FileView {
 					console.error('USM: release addition failed', err);
 				});
 			},
+			rename: () => this.handleMenuRename(target, titleEl),
 		});
 		showObjectContextMenu(evt, actions);
+	};
+
+	/**
+	 * Bound handler for the renderer's double-click-rename callback
+	 * (T021, FR-030): starts the same inline editor as the menu's Rename.
+	 */
+	private readonly onObjectRename = (
+		target: ContextMenuTarget,
+		titleEl: HTMLElement,
+	): void => {
+		this.handleMenuRename(target, titleEl);
 	};
 
 	/**
@@ -1245,6 +1259,63 @@ export class BoardView extends FileView {
 		}
 		void openInSplitView(this.app, file).catch((err: unknown) => {
 			console.error('USM: split-view open failed', err);
+		});
+	}
+
+	/**
+	 * Inline rename (T021, US5 / FR-030–FR-035): start the editor on the
+	 * object's title element (`titleEl` — a header label span or a
+	 * story-card header). Enter/outside-click commits the new title to the
+	 * note's frontmatter via the title cascade (FR-033 — the md body is
+	 * never touched); the board re-renders through the live-update
+	 * watchers. Escape cancels with no write (handled by the editor). An
+	 * empty value is a no-op: `renameTitle` has no empty guard.
+	 *
+	 * A re-render between menu-open and the Rename click detaches
+	 * `titleEl`; the current element is then re-resolved by its
+	 * `data-usm-path` attribute (the add-flow convention). A second
+	 * invocation while an editor session is already open on the element
+	 * is a no-op — nesting sessions would double-write on Enter.
+	 */
+	private handleMenuRename(
+		target: ContextMenuTarget,
+		titleEl: HTMLElement,
+	): void {
+		// Re-resolution: the menu's closure captured the element at
+		// contextmenu time; a live-update re-render since then detaches
+		// it. Find the current element (same query the add-flow uses)
+		// and fall back to the captured one when the object left the
+		// board.
+		const current = titleEl.isConnected
+			? titleEl
+			: (this.mapContainerEl?.querySelector<HTMLElement>(
+					`[data-usm-path="${target.path.replace(/"/g, '\\"')}"]`,
+				) ?? titleEl);
+		// Re-entry guard: never nest a second session on an element that
+		// already hosts one.
+		if (current.querySelector('.usm-inline-edit') !== null) {
+			return;
+		}
+		startInlineEdit({
+			target: current,
+			targetPath: target.path,
+			kind: target.kind,
+			initialValue: target.title,
+			label: t('menu.rename'),
+			onCommit: (value) => {
+				if (value.length === 0) {
+					return;
+				}
+				const file = this.app.vault.getAbstractFileByPath(
+					target.path,
+				) as TFile | null;
+				if (file === null) {
+					return;
+				}
+				void renameTitle(this.app, file, value).catch((err: unknown) => {
+					console.error('USM: rename failed', err);
+				});
+			},
 		});
 	}
 

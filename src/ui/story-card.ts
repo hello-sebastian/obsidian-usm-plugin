@@ -27,6 +27,7 @@
  */
 import type { StoryEntry } from '../domain/types';
 import { startDrag, type DragMoveInfo, type SlotHighlight } from './drag-drop';
+import { createDoubleClickGate } from './inline-edit';
 import { t } from './en';
 
 /** Drag wiring provided by the renderer (T012, FR-012..FR-019). */
@@ -49,6 +50,11 @@ export interface StoryCardDrag {
  * @param drag Optional drag wiring. When omitted (or for broken entries,
  *   which are never draggable — FR-012), the card is inert for pointer
  *   drags: no `.usm-draggable` class, no pointer listeners.
+ * @param rename Optional inline-rename handler (T021, FR-030). When
+ *   provided, pointer clicks go through a double-click gate: the first
+ *   click still opens the note (after the window waits out a possible
+ *   second click), a second click within the window renames in place.
+ *   Never invoked for broken entries.
  * @returns The created card element.
  */
 export function createStoryCard(
@@ -56,6 +62,7 @@ export function createStoryCard(
 	entry: StoryEntry,
 	openNote: (path: string) => void,
 	drag?: StoryCardDrag,
+	rename?: (headerEl: HTMLElement) => void,
 ): HTMLElement {
 	const card = parent.createDiv({ cls: 'usm-story-card' });
 
@@ -95,13 +102,37 @@ export function createStoryCard(
 	}
 
 	// Interactive card: click / Enter / Space opens the linked note (FR-019).
+	// With a rename handler (T021, FR-030) pointer clicks go through a
+	// double-click gate: the first click still opens (after the window waits
+	// out a possible second click), a second click within the window renames
+	// in place instead. Keyboard activation stays immediate — the gate only
+	// separates the two pointer gestures. A real drag never reaches here:
+	// the engine suppresses the trailing click.
+	const gate =
+		rename === undefined
+			? null
+			: createDoubleClickGate({
+					onSingle: () => openNote(targetPath),
+					onDouble: () => {
+						const headerEl = card.querySelector<HTMLElement>(
+							'.usm-story-card-header',
+						);
+						if (headerEl !== null) {
+							rename(headerEl);
+						}
+					},
+				});
 	card.setAttribute('role', 'button');
 	card.setAttribute('tabindex', '0');
 	card.addEventListener('click', (evt) => {
 		if ((evt.target as Element).closest('.usm-inline-edit') !== null) {
 			return;
 		}
-		openNote(targetPath);
+		if (gate === null) {
+			openNote(targetPath);
+		} else {
+			gate.onClick(evt);
+		}
 	});
 	card.addEventListener('keydown', (evt) => {
 		if (evt.key === 'Enter' || evt.key === ' ') {

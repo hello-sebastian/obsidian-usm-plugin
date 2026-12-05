@@ -50,6 +50,7 @@ import { UNASSIGNED, cellKey, normalizeKey } from '../domain/types';
 import { t } from './en';
 import { createStoryCard } from './story-card';
 import type { ContextMenuTarget } from './context-menu';
+import { createDoubleClickGate } from './inline-edit';
 import { startDrag, type DragMoveInfo, type SlotHighlight, type SlotHighlightKind } from './drag-drop';
 
 /** The four header levels that can carry a wikilink value (FR-007). */
@@ -228,11 +229,24 @@ export class BoardRenderer {
 
 	/**
 	 * Called on an object's `contextmenu` event (T020, US4): the view builds
-	 * and shows the typed native menu. Undefined → headers/cards are inert
-	 * for right-click (the container-level suppressor still applies).
+	 * and shows the typed native menu. `titleEl` is the element carrying the
+	 * object's title (a header label span or a story-card header) — the
+	 * inline-rename target for the menu's Rename action (T021). Undefined →
+	 * headers/cards are inert for right-click (the container-level
+	 * suppressor still applies).
 	 */
 	private readonly onContextMenu:
-		| ((evt: MouseEvent, target: ContextMenuTarget) => void)
+		| ((evt: MouseEvent, target: ContextMenuTarget, titleEl: HTMLElement) => void)
+		| undefined;
+
+	/**
+	 * Called when an object is double-clicked for inline rename (T021,
+	 * FR-030): `titleEl` is the element whose content the inline editor
+	 * replaces. Undefined → clicks open notes immediately, with no rename
+	 * gate (the perf harness renders without one).
+	 */
+	private readonly onObjectRename:
+		| ((target: ContextMenuTarget, titleEl: HTMLElement) => void)
 		| undefined;
 
 	/** Flattened leaf columns of the last render (T013); set by `render`. */
@@ -438,6 +452,11 @@ export class BoardRenderer {
 		onContextMenu?: (
 			evt: MouseEvent,
 			target: ContextMenuTarget,
+			titleEl: HTMLElement,
+		) => void,
+		onObjectRename?: (
+			target: ContextMenuTarget,
+			titleEl: HTMLElement,
 		) => void,
 	) {
 		this.containerEl = containerEl;
@@ -451,6 +470,7 @@ export class BoardRenderer {
 		this.onAddHierarchy = onAddHierarchy;
 		this.onAddRelease = onAddRelease;
 		this.onContextMenu = onContextMenu;
+		this.onObjectRename = onObjectRename;
 	}
 
 	/**
@@ -793,18 +813,57 @@ export class BoardRenderer {
 		headerEl.addClass('usm-header-link');
 		headerEl.setAttribute('role', 'button');
 		headerEl.setAttribute('tabindex', '0');
-		headerEl.addEventListener('click', () => {
-			this.openLink(linkPath);
-		});
+		// Inline rename (T021, FR-030): when the view supplies a rename
+		// handler, pointer clicks go through a double-click gate — a single
+		// click still opens the note (after the window waits out a possible
+		// second click), a double click renames in place. The label span is
+		// the edit target (the same element the add-flow marks for editing).
+		const renameTarget = this.onObjectRename;
+		if (renameTarget === undefined) {
+			headerEl.addEventListener('click', () => {
+				this.openLink(linkPath);
+			});
+		} else {
+			const gate = createDoubleClickGate({
+				onSingle: () => this.openLink(linkPath),
+				onDouble: () =>
+					renameTarget(
+						{ kind: level, path: linkPath, title: label },
+						labelSpan,
+					),
+			});
+			headerEl.addEventListener('click', (evt) => {
+				// Clicks inside the inline editor (caret moves, word-select
+				// double-clicks) never reach the gate — mirroring the card
+				// component's guard. Without it a word-select inside the
+				// field would nest a second editor session (double write,
+				// stale title on Enter).
+				if ((evt.target as Element).closest('.usm-inline-edit') !== null) {
+					return;
+				}
+				gate.onClick(evt);
+			});
+		}
 		headerEl.addEventListener('keydown', (evt) => {
+			// Keys inside the inline editor belong to the editor
+			// (FR-032). Sessions whose target IS this element (the
+			// release-add flow and the rename recovery path edit the
+			// release title div) share the element with this listener —
+			// same-element listeners all fire and stopPropagation is too
+			// late, so the guard must live here: without it Space is
+			// swallowed and Enter/Space navigate away mid-edit.
+			if ((evt.target as Element).closest('.usm-inline-edit') !== null) {
+				return;
+			}
 			if (evt.key === 'Enter' || evt.key === ' ') {
 				evt.preventDefault();
 				this.openLink(linkPath);
 			}
 		});
 		// Typed context menu (T020, US4) — the label itself is the object's
-		// title (UNASSIGNED never reaches here: no linkPath).
-		this.wireContextMenu(headerEl, level, linkPath, label);
+		// title (UNASSIGNED never reaches here: no linkPath). The label span
+		// is also the rename target for the menu's Rename action (T021).
+		this.wireContextMenu(headerEl, level, linkPath, label, labelSpan);
 	}
 
 	/**
@@ -915,14 +974,33 @@ export class BoardRenderer {
 		// Cards are draggable only when a drop handler is provided — the perf
 		// harness renders without one (T034).
 		const drag = this.onStoryDrop === undefined ? undefined : this.cardDrag;
-		const card = createStoryCard(parent, entry, this.openLink, drag);
+		// Inline rename (T021, FR-030): the card header is the edit target;
+		// the gate lives in the card component (double-click vs single click).
+		const targetPath = entry.targetPath;
+		const renameTarget = this.onObjectRename;
+		const rename =
+			renameTarget === undefined || targetPath === null
+				? undefined
+				: (headerEl: HTMLElement) => {
+						renameTarget(
+							{ kind: 'story', path: targetPath, title: entry.title },
+							headerEl,
+						);
+					};
+		const card = createStoryCard(parent, entry, this.openLink, drag, rename);
 		if (drag !== undefined) {
 			this.cardOps.set(card, { entry, sourceCellKey });
 		}
 		// Typed context menu (T020, US4). Broken-link cards are inert
-		// (FR-012): there is no note to act on.
-		if (!entry.isBroken && entry.targetPath !== null) {
-			this.wireContextMenu(card, 'story', entry.targetPath, entry.title);
+		// (FR-012): there is no note to act on. The card header is the rename
+		// target for the menu's Rename action (T021).
+		if (!entry.isBroken && targetPath !== null) {
+			const titleEl = card.querySelector<HTMLElement>(
+				'.usm-story-card-header',
+			);
+			if (titleEl !== null) {
+				this.wireContextMenu(card, 'story', targetPath, entry.title, titleEl);
+			}
 		}
 	}
 
@@ -950,6 +1028,7 @@ export class BoardRenderer {
 		kind: ContextMenuTarget['kind'],
 		path: string,
 		title: string,
+		titleEl: HTMLElement,
 	): void {
 		if (this.onContextMenu === undefined) {
 			return;
@@ -958,7 +1037,7 @@ export class BoardRenderer {
 		el.addEventListener('contextmenu', (evt) => {
 			evt.preventDefault();
 			evt.stopPropagation();
-			onContextMenu(evt, { kind, path, title });
+			onContextMenu(evt, { kind, path, title }, titleEl);
 		});
 	}
 

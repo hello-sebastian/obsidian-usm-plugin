@@ -113,7 +113,7 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 
 **Independent Test**: Double-click a story/epic/release; type a new name; press Enter and verify the md file is updated and the board reflects the change; cancel with Escape and verify no write occurs; click outside and verify the save occurs.
 
-- [ ] T021 [US5] Implement the rename flow — double-click + context-menu Rename handlers in src/ui/story-card.ts and src/ui/board-renderer.ts reusing src/ui/inline-edit.ts; Enter writes the title (story cascade `story`→`title`→alias→file name; hierarchy notes use `title`) via src/obsidian/board-file-writer.ts (the md body is never modified); Escape discards; outside click saves; board shortcuts suppressed; smooth scroll-into-view (contracts/story-file-format.md [E-08](#e-08), [E-02](#e-02))
+- [X] T021 [US5] Implement the rename flow — double-click + context-menu Rename handlers in src/ui/story-card.ts and src/ui/board-renderer.ts reusing src/ui/inline-edit.ts; Enter writes the title (story cascade `story`→`title`→alias→file name; hierarchy notes use `title`) via src/obsidian/board-file-writer.ts (the md body is never modified); Escape discards; outside click saves; board shortcuts suppressed; smooth scroll-into-view (contracts/story-file-format.md [E-08](#e-08), [E-02](#e-02))
 
 **Checkpoint**: User Stories 1–5 are all functional and independently testable
 

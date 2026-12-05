@@ -37,10 +37,14 @@ function makeTarget(): HTMLElement {
 	return target;
 }
 
-function keydown(target: HTMLElement, key: string): void {
-	target.dispatchEvent(
-		new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
-	);
+function keydown(target: HTMLElement, key: string): KeyboardEvent {
+	const evt = new KeyboardEvent('keydown', {
+		key,
+		bubbles: true,
+		cancelable: true,
+	});
+	target.dispatchEvent(evt);
+	return evt;
 }
 
 describe('startInlineEdit (T007)', () => {
@@ -61,10 +65,13 @@ describe('startInlineEdit (T007)', () => {
 		expect(target.contains(session.el)).toBe(true);
 
 		session.el.value = '  New title  ';
-		keydown(session.el, 'Enter');
+		const enter = keydown(session.el, 'Enter');
 
 		expect(onCommit).toHaveBeenCalledTimes(1);
 		expect(onCommit).toHaveBeenCalledWith('New title');
+		// The session consumes the key (FR-032): no board-level reaction
+		// to Enter inside the field.
+		expect(enter.defaultPrevented).toBe(true);
 		expect(session.isActive()).toBe(false);
 		// The target is restored to its original content.
 		expect(target.contains(session.el)).toBe(false);

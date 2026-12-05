@@ -123,3 +123,93 @@ describe('story-card drag wiring (T012)', () => {
 		expect(document.body.querySelector('.usm-drag-ghost')).toBeNull();
 	});
 });
+
+describe('story-card rename gate (T021, FR-030)', () => {
+	function mountRename(entry: StoryEntry = makeEntry()) {
+		const parent = document.createElement('div');
+		document.body.appendChild(parent);
+		const openNote = vi.fn();
+		const rename = vi.fn();
+		const card = createStoryCard(parent, entry, openNote, undefined, rename);
+		return { card, openNote, rename };
+	}
+
+	const click = (card: HTMLElement): void => {
+		card.dispatchEvent(
+			new MouseEvent('click', { bubbles: true, cancelable: true }),
+		);
+	};
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it('a single click opens the note only after the gate window', () => {
+		vi.useFakeTimers();
+		const { card, openNote, rename } = mountRename();
+		click(card);
+		// The open is debounced: it waits out a possible second click.
+		expect(openNote).not.toHaveBeenCalled();
+		vi.advanceTimersByTime(250);
+		expect(openNote).toHaveBeenCalledTimes(1);
+		expect(openNote).toHaveBeenCalledWith('S1.md');
+		expect(rename).not.toHaveBeenCalled();
+	});
+
+	it('a double click renames instead of opening', () => {
+		vi.useFakeTimers();
+		const { card, openNote, rename } = mountRename();
+		click(card);
+		click(card);
+		expect(rename).toHaveBeenCalledTimes(1);
+		const headerEl = rename.mock.calls[0]![0] as HTMLElement;
+		expect(headerEl.classList.contains('usm-story-card-header')).toBe(true);
+		// The second click cancelled the pending open for good.
+		vi.advanceTimersByTime(500);
+		expect(openNote).not.toHaveBeenCalled();
+	});
+
+	it('clicks inside the inline editor never reach the gate', () => {
+		vi.useFakeTimers();
+		const { card, openNote, rename } = mountRename();
+		const input = document.createElement('input');
+		input.className = 'usm-inline-edit';
+		card.appendChild(input);
+		click(input);
+		vi.advanceTimersByTime(500);
+		expect(openNote).not.toHaveBeenCalled();
+		expect(rename).not.toHaveBeenCalled();
+	});
+
+	it('keyboard activation stays immediate — the gate only gates clicks', () => {
+		const { card, openNote, rename } = mountRename();
+		// No fake timers: the open must happen synchronously (FR-030's
+		// debounce separates pointer gestures only).
+		card.dispatchEvent(
+			new KeyboardEvent('keydown', {
+				key: 'Enter',
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+		expect(openNote).toHaveBeenCalledTimes(1);
+		expect(openNote).toHaveBeenCalledWith('S1.md');
+		expect(rename).not.toHaveBeenCalled();
+	});
+
+	it('broken cards stay inert — no open, no rename (FR-012)', () => {
+		vi.useFakeTimers();
+		const broken = makeEntry({
+			isBroken: true,
+			targetPath: null,
+			title: 'Missing note',
+			attributes: { activity: null, task: null, epic: null, release: null },
+		});
+		const { card, openNote, rename } = mountRename(broken);
+		click(card);
+		click(card);
+		vi.advanceTimersByTime(500);
+		expect(openNote).not.toHaveBeenCalled();
+		expect(rename).not.toHaveBeenCalled();
+	});
+});
