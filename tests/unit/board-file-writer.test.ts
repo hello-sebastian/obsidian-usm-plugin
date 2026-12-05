@@ -77,12 +77,12 @@ describe('createNote (T006)', () => {
 			app,
 			boardFile('boards/Board.md'),
 			'New story',
-			'---\nstory: \"New story\"\n---\n',
+			'---\nstory: "New story"\n---\n',
 		);
 		expect(file).not.toBeNull();
 		expect(file?.path).toBe('boards/New story.md');
 		expect(contents.get('boards/New story.md')).toBe(
-			'---\nstory: \"New story\"\n---\n',
+			'---\nstory: "New story"\n---\n',
 		);
 	});
 
@@ -94,7 +94,7 @@ describe('createNote (T006)', () => {
 			app,
 			boardFile(),
 			'New story',
-			'---\nstory: \"New story\"\n---\n',
+			'---\nstory: "New story"\n---\n',
 		);
 		expect(file?.path).toBe('New story.md');
 		expect(contents.has('New story.md')).toBe(true);
@@ -103,16 +103,16 @@ describe('createNote (T006)', () => {
 	it('refuses to overwrite an existing file and returns null (FR-027)', async () => {
 		const { app, contents } = createMockApp({
 			'Board.md': '---\nusm-board: true\n---\n',
-			'Story.md': '---\nstory: \"Original\"\n---\n',
+			'Story.md': '---\nstory: "Original"\n---\n',
 		});
 		const result = await createNote(
 			app,
 			boardFile(),
 			'Story',
-			'---\nstory: \"Replacement\"\n---\n',
+			'---\nstory: "Replacement"\n---\n',
 		);
 		expect(result).toBeNull();
-		expect(contents.get('Story.md')).toBe('---\nstory: \"Original\"\n---\n');
+		expect(contents.get('Story.md')).toBe('---\nstory: "Original"\n---\n');
 	});
 });
 
@@ -134,7 +134,7 @@ describe('renameTitle (T006)', () => {
 
 	it('renames a story story-slot (FR-031)', async () => {
 		const { app, contents } = createMockApp({
-			'Story.md': '---\nstory: \"Old title\"\nepic: "[[Epic]]"\n---\n\nBody.\n',
+			'Story.md': '---\nstory: "Old title"\nepic: "[[Epic]]"\n---\n\nBody.\n',
 		});
 		await renameTitle(app, boardFile('Story.md'), 'New title');
 		const next = contents.get('Story.md') ?? '';
@@ -145,7 +145,7 @@ describe('renameTitle (T006)', () => {
 
 	it('updates the title slot of a story that lacks a story slot', async () => {
 		const { app, contents } = createMockApp({
-			'Story.md': '---\ntitle: \"Old title\"\nepic: "[[Epic]]"\n---\n',
+			'Story.md': '---\ntitle: "Old title"\nepic: "[[Epic]]"\n---\n',
 		});
 		await renameTitle(app, boardFile('Story.md'), 'New title');
 		const next = contents.get('Story.md') ?? '';
@@ -159,7 +159,7 @@ describe('renameTitle (T006)', () => {
 		});
 		await renameTitle(app, boardFile('Story.md'), 'New title');
 		const next = contents.get('Story.md') ?? '';
-		expect(next).toBe('---\nstory: \"New title\"\n---\n# Just a note\n');
+		expect(next).toBe('---\nstory: "New title"\n---\n# Just a note\n');
 	});
 
 	it('adds a title slot when a hierarchy note has no title', async () => {
@@ -174,7 +174,7 @@ describe('renameTitle (T006)', () => {
 
 	it('treats an unknown usm-object value as a story (spec edge case)', async () => {
 		const { app, contents } = createMockApp({
-			'Note.md': '---\nusm-object: bolog\ntitle: \"Old title\"\n---\n',
+			'Note.md': '---\nusm-object: bolog\ntitle: "Old title"\n---\n',
 		});
 		await renameTitle(app, boardFile('Note.md'), 'New title');
 		const next = contents.get('Note.md') ?? '';
@@ -194,7 +194,7 @@ describe('renameTitle (T006)', () => {
 
 	it('quotes values that are not safe plain scalars', async () => {
 		const { app, contents } = createMockApp({
-			'Story.md': '---\nstory: \"Old title\"\n---\n',
+			'Story.md': '---\nstory: "Old title"\n---\n',
 		});
 		await renameTitle(app, boardFile('Story.md'), 'A: tricky title #1');
 		const next = contents.get('Story.md') ?? '';
@@ -203,7 +203,7 @@ describe('renameTitle (T006)', () => {
 
 	it('quotes titles that YAML would re-interpret as a number or boolean', async () => {
 		const { app, contents } = createMockApp({
-			'Story.md': '---\nstory: \"Old title\"\n---\n',
+			'Story.md': '---\nstory: "Old title"\n---\n',
 		});
 		await renameTitle(app, boardFile('Story.md'), '2.0');
 		const next = contents.get('Story.md') ?? '';
@@ -214,7 +214,7 @@ describe('renameTitle (T006)', () => {
 describe('deleteNote (T006)', () => {
 	it('moves the file to the system trash via the FileManager (FR-041)', async () => {
 		const { app, contents, trashed } = createMockApp({
-			'Story.md': '---\nstory: \"Old title\"\n---\n',
+			'Story.md': '---\nstory: "Old title"\n---\n',
 		});
 		await deleteNote(app, boardFile('Story.md'));
 		expect(contents.has('Story.md')).toBe(false);
@@ -223,7 +223,7 @@ describe('deleteNote (T006)', () => {
 
 	it('falls back to vault.delete when the FileManager is unavailable', async () => {
 		const { app, contents, trashed } = createMockApp({
-			'Story.md': '---\nstory: \"Old title\"\n---\n',
+			'Story.md': '---\nstory: "Old title"\n---\n',
 		});
 		(app as unknown as { fileManager: unknown }).fileManager = {};
 		await deleteNote(app, boardFile('Story.md'));
@@ -390,7 +390,7 @@ describe('moveStoryInBoard (T012)', () => {
 			'Board.md': boardWithTwoStories(),
 			'S1.md': '---\nstory: Story 1\nepic: "[[Epic]]"\nrelease: "[[R1]]"\n---\n',
 			'S2.md': '---\nstory: Story 2\nepic: "[[Epic2]]"\nrelease: "[[R1]]"\n---\n',
-			'Epic2.md': '---\nusm-object: epic\ntitle: \"Epic2\"\n---\n',
+			'Epic2.md': '---\nusm-object: epic\ntitle: "Epic2"\n---\n',
 		});
 		const plan = {
 			remaining: [],
@@ -600,7 +600,7 @@ describe('moveEpicInBoard (T013)', () => {
 			].join('\n'),
 			'E1.md': '---\nusm-object: epic\ntitle: E1\ntask: "[[Task1]]"\n---\n',
 			'E2.md': '---\nusm-object: epic\ntitle: E2\ntask: "[[Task1]]"\n---\n',
-			'Task1.md': '---\nusm-object: task\ntitle: \"Task1\"\n---\n',
+			'Task1.md': '---\nusm-object: task\ntitle: "Task1"\n---\n',
 			'S1.md': '---\nstory: Story 1\nepic: "[[E1]]"\n---\n',
 		});
 		const plan: EpicMovePlan = {
@@ -626,8 +626,8 @@ describe('moveEpicInBoard (T013)', () => {
 			'Board.md': epicBody(),
 			'E1.md': '---\nusm-object: epic\ntitle: E1\ntask: "[[Task1]]"\n---\n',
 			'E2.md': '---\nusm-object: epic\ntitle: E2\ntask: "[[Task2]]"\n---\n',
-			'Task1.md': '---\nusm-object: task\ntitle: \"Task1\"\n---\n',
-			'Task2.md': '---\nusm-object: task\ntitle: \"Task2\"\n---\n',
+			'Task1.md': '---\nusm-object: task\ntitle: "Task1"\n---\n',
+			'Task2.md': '---\nusm-object: task\ntitle: "Task2"\n---\n',
 			'S1.md': '---\nstory: Story 1\nepic: "[[E1]]"\ntask: "[[Task1]]"\nactivity: "[[Activity1]]"\n---\n',
 		});
 		const plan: EpicMovePlan = {
@@ -721,10 +721,10 @@ const taskFixture = (): Record<string, string> => ({
 		'- [[S1]]',
 		'',
 	].join('\n'),
-	'Activity1.md': '---\nusm-object: activity\ntitle: \"Activity1\"\n---\n',
-	'Activity2.md': '---\nusm-object: activity\ntitle: \"Activity2\"\n---\n',
-	'Task1.md': '---\nusm-object: task\ntitle: \"Task1\"\nactivity: "[[Activity1]]"\n---\n',
-	'Task2.md': '---\nusm-object: task\ntitle: \"Task2\"\nactivity: "[[Activity1]]"\n---\n',
+	'Activity1.md': '---\nusm-object: activity\ntitle: "Activity1"\n---\n',
+	'Activity2.md': '---\nusm-object: activity\ntitle: "Activity2"\n---\n',
+	'Task1.md': '---\nusm-object: task\ntitle: "Task1"\nactivity: "[[Activity1]]"\n---\n',
+	'Task2.md': '---\nusm-object: task\ntitle: "Task2"\nactivity: "[[Activity1]]"\n---\n',
 	'Task3.md': '---\nusm-object: task\ntitle: Task3\nactivity: "[[Activity2]]"\n---\n',
 	'E1.md': '---\nusm-object: epic\ntitle: E1\ntask: "[[Task1]]"\n---\n',
 	'E2.md': '---\nusm-object: epic\ntitle: E2\ntask: "[[Task1]]"\n---\n',
@@ -863,10 +863,10 @@ const activityFixture = (): Record<string, string> => ({
 		'- [[S1]]',
 		'',
 	].join('\n'),
-	'Activity1.md': '---\nusm-object: activity\ntitle: \"Activity1\"\n---\n',
-	'Activity2.md': '---\nusm-object: activity\ntitle: \"Activity2\"\n---\n',
-	'Task1.md': '---\nusm-object: task\ntitle: \"Task1\"\nactivity: "[[Activity1]]"\n---\n',
-	'Task2.md': '---\nusm-object: task\ntitle: \"Task2\"\nactivity: "[[Activity2]]"\n---\n',
+	'Activity1.md': '---\nusm-object: activity\ntitle: "Activity1"\n---\n',
+	'Activity2.md': '---\nusm-object: activity\ntitle: "Activity2"\n---\n',
+	'Task1.md': '---\nusm-object: task\ntitle: "Task1"\nactivity: "[[Activity1]]"\n---\n',
+	'Task2.md': '---\nusm-object: task\ntitle: "Task2"\nactivity: "[[Activity2]]"\n---\n',
 	'E1.md': '---\nusm-object: epic\ntitle: E1\ntask: "[[Task1]]"\n---\n',
 	'E2.md': '---\nusm-object: epic\ntitle: E2\ntask: "[[Task1]]"\n---\n',
 	'E3.md': '---\nusm-object: epic\ntitle: E3\ntask: "[[Task2]]"\n---\n',

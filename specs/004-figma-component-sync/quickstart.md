@@ -44,7 +44,7 @@ node sync/scripts/validate.ts --manifest design-system.map.json --styles styles.
 **Proves**: per-component status computation and the fresh/stale sentinel.
 
 ```bash
-node sync/scripts/report.ts --manifest design-system.map.json --state sync-state.json --figma <metadata-sample.json>
+node sync/scripts/report.ts --manifest design-system.map.json --state sync-state.json --figma tests/helpers/sync/metadata-sample.json
 ```
 
 **Expected**:
@@ -59,7 +59,7 @@ Fixture path: `tests/helpers/sync/metadata-sample.json` (a realistic MCP export 
 **Proves**: the safety rules and the plan-hash gate are mechanics, not conventions.
 
 ```bash
-node sync/scripts/plan.ts --manifest design-system.map.json --state sync-state.json --figma <metadata-sample.json> --intent <intent.json>
+node sync/scripts/plan.ts --manifest design-system.map.json --state sync-state.json --figma tests/helpers/sync/metadata-sample.json --intent <intent.json>
 node sync/scripts/apply.ts --plan <plan.json> --confirm <plan-hash>
 ```
 

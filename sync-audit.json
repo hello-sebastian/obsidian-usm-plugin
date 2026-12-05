@@ -30,7 +30,7 @@
           "details": {
             "kind": "manifest-entry-append",
             "figmaNodeId": "204:462",
-            "devModeUrl": "https://www.figma.com/design/J3R2VCQfxw6crtOqMm76yY?node-id=204-462"
+            "devModeUrl": "https://www.figma.com/design/EXAMPLE-FILE-KEY?node-id=204-462"
           },
           "hash": "sha256:584ef0df2bc0f9277e7648c83da54af2641c873f54db6d6daa2a487895b2c833"
         }
@@ -64,7 +64,7 @@
           "refusedBySafety": false,
           "details": {
             "figmaNodeId": "204:462",
-            "devModeUrl": "https://www.figma.com/design/J3R2VCQfxw6crtOqMm76yY?node-id=204-462",
+            "devModeUrl": "https://www.figma.com/design/EXAMPLE-FILE-KEY?node-id=204-462",
             "file": "styles.css",
             "sessionSideOutcome": "styles.css updated session-side: .usm-add-story-btn (Ghost), .usm-add-release-btn (Bordered), .usm-confirm-dialog-button + --cancel (Filled/Bordered) — height 30, padding 7px 12px, border-radius 5px, 13px label; colors/surfaces via L2 Obsidian vars only (no hardcoded hex). No Figma-side mutation was performed this run (code-side judgment op only; T-1 not applicable).",
             "tests": "374/374 unit + 124/124 integration pass"

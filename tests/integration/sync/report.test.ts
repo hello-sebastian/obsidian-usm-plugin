@@ -105,10 +105,12 @@ describe('report.ts CLI', () => {
 	});
 
 	it('components[] carry figmaNodeId + devModeUrl computed from metadata fileKey (T018)', () => {
+		const fixture = readFileSync(join(FIXTURES, 'metadata-sample.json'), 'utf8');
+		const { fileKey } = JSON.parse(fixture) as { fileKey: string };
 		const out = JSON.parse(run(baseArgs()).stdout);
 		for (const c of out.components) {
 			expect(typeof c.figmaNodeId).toBe('string');
-			expect(c.devModeUrl).toBe(`https://www.figma.com/design/J3R2VCQfxw6crtOqMm76yY?node-id=${c.figmaNodeId.replace(/:/g, '-')}`);
+			expect(c.devModeUrl).toBe(`https://www.figma.com/design/${fileKey}?node-id=${c.figmaNodeId.replace(/:/g, '-')}`);
 		}
 	});
 

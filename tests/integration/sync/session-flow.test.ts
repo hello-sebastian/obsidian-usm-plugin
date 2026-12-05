@@ -19,8 +19,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildAuditRecord } from '../../../sync/domain/audit.ts';
+import type { AuditRecord } from '../../../sync/domain/audit.ts';
 import { computePlanHash } from '../../../sync/domain/plan.ts';
 import type { EditPlan } from '../../../sync/domain/plan.ts';
+import type { Manifest } from '../../../sync/domain/manifest.ts';
+import type { DriftReport, SyncState } from '../../../sync/domain/drift.ts';
 
 const REPO = process.cwd();
 const FIXTURES = join(REPO, 'tests/helpers/sync');
@@ -34,11 +37,24 @@ function run(script: string, args: string[]): { code: number; stdout: string; st
 	return { code: r.status ?? -1, stdout: r.stdout, stderr: r.stderr };
 }
 
-function readJson(p: string): any {
-	return JSON.parse(readFileSync(p, 'utf8'));
+/** stdout envelope of apply.ts (not exported by the layer — the test asserts only these). */
+interface ApplyOutput {
+	readonly version: string;
+	readonly status: string;
+	readonly operations: readonly { readonly opId: string; readonly status: string }[];
 }
 
-const readStdout = (stdout: string): any => JSON.parse(stdout);
+/** sync-audit.json shape (not exported by the layer — see io.ts appendAuditRecord). */
+interface AuditFile {
+	readonly version: string;
+	readonly runs: readonly AuditRecord[];
+}
+
+function readJson<T>(p: string): T {
+	return JSON.parse(readFileSync(p, 'utf8')) as T;
+}
+
+const readStdout = <T>(stdout: string): T => JSON.parse(stdout) as T;
 
 function readRepoFile(name: string): string | null {
 	try {
@@ -68,7 +84,7 @@ function runRehearsalLead(): { planRunId: string } {
 	// 1. report.ts — fixture inputs; exit 0 (fresh:false is a warning, never a failure)
 	const report = run('report.ts', ['--manifest', 'design-system.map.json', '--state', 'sync-state.json', '--figma', 'figma-metadata.json']);
 	expect(report.code).toBe(0);
-	const reportOut = readStdout(report.stdout);
+	const reportOut = readStdout<DriftReport>(report.stdout);
 	expect(reportOut.fresh).toBe(false);
 	expect(reportOut.components).toHaveLength(8);
 
@@ -91,7 +107,7 @@ function runRehearsalLead(): { planRunId: string } {
 	);
 	const plan = run('plan.ts', ['--manifest', 'design-system.map.json', '--state', 'sync-state.json', '--figma', 'figma-metadata.json', '--intent', 'intent.json']);
 	expect(plan.code).toBe(0);
-	const planOut = readStdout(plan.stdout);
+	const planOut = readStdout<EditPlan>(plan.stdout);
 	expect(planOut.safetyVerdict).toBe('pass');
 	expect(planOut.planHash).toMatch(/^sha256:/);
 	expect(planOut.runId).toMatch(/^run-/);
@@ -100,7 +116,7 @@ function runRehearsalLead(): { planRunId: string } {
 	// 3. apply.ts --plan --confirm <hash> — only the user-confirmed mechanical op lands
 	const apply = run('apply.ts', ['--plan', 'plan.json', '--confirm', planOut.planHash]);
 	expect(apply.code).toBe(0);
-	const applyOut = readStdout(apply.stdout);
+	const applyOut = readStdout<ApplyOutput>(apply.stdout);
 	expect(applyOut.status).toBe('applied');
 	expect(applyOut.operations).toContainEqual({ opId: 'op-1', status: 'applied' });
 
@@ -115,16 +131,16 @@ describe('session-flow rehearsal', () => {
 
 		// the mechanical edit landed, state updated, audit NOT written by the apply
 		expect(readFileSync(join(dir, 'styles.css'), 'utf8')).toContain('.usm-rehearsal {');
-		const state = readJson(join(dir, 'sync-state.json'));
+		const state = readJson<SyncState>(join(dir, 'sync-state.json'));
 		expect(state.lastSyncRunId).toBe(planRunId);
-		expect(state.components['icon-frame'].status).toBe('in-sync');
-		const manifest = readJson(join(dir, 'design-system.map.json'));
-		expect(manifest.components.find((c: any) => c.id === 'icon-frame').syncStatus).toBe('in-sync');
+		expect(state.components['icon-frame']?.status).toBe('in-sync');
+		const manifest = readJson<Manifest>(join(dir, 'design-system.map.json'));
+		expect(manifest.components.find((c) => c.id === 'icon-frame')?.syncStatus).toBe('in-sync');
 		expect(existsSync(join(dir, 'sync-audit.json'))).toBe(false);
 
 		// 4. run record — one op per proposal, refused/pending/rejected recorded but never applied
 		const recordOps = [
-			{ opId: 'op-1', type: 'mechanical' as const, component: 'icon-frame', description: 'Add .usm-rehearsal class to styles.css', decision: 'confirmed' as const, refusedBySafety: false, details: { file: 'styles.css', figmaNodeId: '25:1995', devModeUrl: 'https://www.figma.com/design/J3R2VCQfxw6crtOqMm76yY?node-id=25-1995' } },
+			{ opId: 'op-1', type: 'mechanical' as const, component: 'icon-frame', description: 'Add .usm-rehearsal class to styles.css', decision: 'confirmed' as const, refusedBySafety: false, details: { file: 'styles.css', figmaNodeId: '25:1995', devModeUrl: 'https://www.figma.com/design/EXAMPLE-FILE-KEY?node-id=25-1995' } },
 			{ opId: 'op-2', type: 'judgment' as const, component: 'icon-frame', description: 'Confirm follow-up icon crop intent', decision: 'pending' as const, refusedBySafety: false },
 			{ opId: 'op-3', type: 'judgment' as const, component: 'story', description: 'Optional story tweak (user rejected)', decision: 'rejected' as const, refusedBySafety: false },
 			{ opId: 'op-4', type: 'figma-mutation' as const, component: 'release-header', description: 'Attempt redraw of the release header', decision: 'confirmed' as const, refusedBySafety: true },
@@ -144,14 +160,14 @@ describe('session-flow rehearsal', () => {
 		expect(auditOnly.code).toBe(0);
 
 		// (a) the audit file was created fresh and contains the run — appends, never overwrites
-		const audit = readJson(join(dir, 'sync-audit.json'));
+		const audit = readJson<AuditFile>(join(dir, 'sync-audit.json'));
 		expect(audit.version).toBe('1');
 		expect(audit.runs).toHaveLength(1);
 		const auditRun = audit.runs[0];
-		expect(auditRun.runId).toBe(planRunId);
-		expect(auditRun.outcome).toBe('applied');
-		expect(auditRun.scope).toEqual(['icon-frame']);
-		expect(auditRun.ops).toHaveLength(4);
+		expect(auditRun?.runId).toBe(planRunId);
+		expect(auditRun?.outcome).toBe('applied');
+		expect(auditRun?.scope).toEqual(['icon-frame']);
+		expect(auditRun?.ops).toHaveLength(4);
 
 		// (b) the confirmed-applied op carries decision "confirmed" + hash of the exact op JSON
 		const expected = buildAuditRecord({
@@ -159,31 +175,31 @@ describe('session-flow rehearsal', () => {
 			timestamp: record.timestamp,
 			direction: 'code-to-figma',
 			outcome: 'applied',
-			scope: record.scope as string[],
+			scope: record.scope,
 			ops: recordOps,
 		});
-		const op1 = auditRun.ops.find((o: any) => o.opId === 'op-1');
-		expect(op1.decision).toBe('confirmed');
-		expect(op1.refusedBySafety).toBe(false);
-		expect(op1.hash).toBe(expected.ops.find((o) => o.opId === 'op-1')!.hash);
+		const op1 = auditRun?.ops.find((o) => o.opId === 'op-1');
+		expect(op1?.decision).toBe('confirmed');
+		expect(op1?.refusedBySafety).toBe(false);
+		expect(op1?.hash).toBe(expected.ops.find((o) => o.opId === 'op-1')?.hash);
 
 		// (f) the audited op details carry the clickable node reference (T018)
-		expect(op1.details).toMatchObject({
+		expect(op1?.details).toMatchObject({
 			figmaNodeId: '25:1995',
-			devModeUrl: 'https://www.figma.com/design/J3R2VCQfxw6crtOqMm76yY?node-id=25-1995',
+			devModeUrl: 'https://www.figma.com/design/EXAMPLE-FILE-KEY?node-id=25-1995',
 		});
 
 		// (c) rejected/pending ops recorded with their decision, never applied
-		expect(auditRun.ops.find((o: any) => o.opId === 'op-2').decision).toBe('pending');
-		expect(auditRun.ops.find((o: any) => o.opId === 'op-3').decision).toBe('rejected');
+		expect(auditRun?.ops.find((o) => o.opId === 'op-2')?.decision).toBe('pending');
+		expect(auditRun?.ops.find((o) => o.opId === 'op-3')?.decision).toBe('rejected');
 		const css = readFileSync(join(dir, 'styles.css'), 'utf8');
 		expect(css).not.toContain('.usm-rehearsal-pending'); // pending/rejected op has no effect
 		expect(css).toContain('.usm-rehearsal {');
 
 		// (d) refused-by-safety op appears with refusedBySafety:true and is never applied
-		const op4 = auditRun.ops.find((o: any) => o.opId === 'op-4');
-		expect(op4.refusedBySafety).toBe(true);
-		expect(op4.decision).toBe('confirmed');
+		const op4 = auditRun?.ops.find((o) => o.opId === 'op-4');
+		expect(op4?.refusedBySafety).toBe(true);
+		expect(op4?.decision).toBe('confirmed');
 		expect(css).not.toContain('.release-header'); // nothing from the refused op landed
 
 		// (a2) a second append coexists — never a merge or overwrite
@@ -200,10 +216,10 @@ describe('session-flow rehearsal', () => {
 		);
 		const second = run('apply.ts', ['--audit-only', '--record', 'record2.json']);
 		expect(second.code).toBe(0);
-		const audit2 = readJson(join(dir, 'sync-audit.json'));
+		const audit2 = readJson<AuditFile>(join(dir, 'sync-audit.json'));
 		expect(audit2.runs).toHaveLength(2);
-		expect(audit2.runs[0].runId).toBe(planRunId);
-		expect(audit2.runs[1].runId).toBe('run-test-coexists');
+		expect(audit2.runs[0]?.runId).toBe(planRunId);
+		expect(audit2.runs[1]?.runId).toBe('run-test-coexists');
 
 		// (e) the whole rehearsal is impossible against the real repo
 		const repoAfter = repoSnapshot();
@@ -228,9 +244,9 @@ describe('session-flow rehearsal', () => {
 
 		const plan = run('plan.ts', ['--manifest', 'design-system.map.json', '--state', 'sync-state.json', '--figma', 'figma-metadata.json', '--intent', 'intent-refused.json']);
 		expect(plan.code).toBe(1); // refused plan — nothing is trusted
-		const planOut = readStdout(plan.stdout);
+		const planOut = readStdout<EditPlan>(plan.stdout);
 		expect(planOut.safetyVerdict).toBe('refused');
-		expect(planOut.ops.every((o: any) => o.safetyRefused === true)).toBe(true);
+		expect(planOut.ops.every((o) => o.safetyRefused === true)).toBe(true);
 		writeFileSync(join(dir, 'plan-refused.json'), plan.stdout);
 
 		// the confirmation gate is NOT a bypass of the safety layer — nothing is applied

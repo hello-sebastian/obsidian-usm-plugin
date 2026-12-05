@@ -29,14 +29,15 @@ const alwaysResolves = () => true;
 describe('computeDrift — Figma visual references (T018)', () => {
 	it('every mapped component carries figmaNodeId + devModeUrl computed from metadata fileKey (never hand-typed)', () => {
 		const m = manifest();
-		const r = computeDrift(m, freshState(m), metadata(), { codePathResolver: alwaysResolves });
+		const meta = metadata();
+		const r = computeDrift(m, freshState(m), meta, { codePathResolver: alwaysResolves });
 		for (const c of r.components) {
 			expect(typeof c.figmaNodeId).toBe('string');
-			expect(c.devModeUrl).toBe(`https://www.figma.com/design/J3R2VCQfxw6crtOqMm76yY?node-id=${c.figmaNodeId!.replace(/:/g, '-')}`);
+			expect(c.devModeUrl).toBe(`https://www.figma.com/design/${meta.fileKey}?node-id=${c.figmaNodeId!.replace(/:/g, '-')}`);
 		}
 		const icon = r.components.find((c) => c.id === 'icon-frame');
 		expect(icon?.figmaNodeId).toBe('25:1995');
-		expect(icon?.devModeUrl).toBe('https://www.figma.com/design/J3R2VCQfxw6crtOqMm76yY?node-id=25-1995');
+		expect(icon?.devModeUrl).toBe(`https://www.figma.com/design/${meta.fileKey}?node-id=25-1995`);
 	});
 
 	it('unmapped entry (figmaNodeId null) → both fields null, never a fabricated URL', () => {
