@@ -66,7 +66,12 @@ function declarations(): Array<{ prop: string; value: string }> {
 		const prop = m[1];
 		const value = m[2];
 		if (prop !== undefined && value !== undefined) {
-			out.push({ prop: prop.toLowerCase(), value: value.trim() });
+			// Strip the `!important` flag so the keyword check below sees
+			// the bare value (`transparent !important` IS the keyword).
+			out.push({
+				prop: prop.toLowerCase(),
+				value: value.trim().replace(/\s*!important\s*$/i, ''),
+			});
 		}
 	}
 	return out;
