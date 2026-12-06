@@ -60,6 +60,7 @@ import { BoardRenderer } from '../ui/board-renderer';
 import type { ActivityInfo, EpicColumnInfo, TaskInfo } from '../ui/board-renderer';
 import {
 	addLinkToBoard,
+	buildDuplicateContent,
 	clearRelationSlot,
 	createNote,
 	deleteNote,
@@ -77,13 +78,15 @@ import {
 	type StoryMovePlan,
 	type TaskMovePlan,
 } from './board-file-writer';
-import { confirmDelete, type DeleteChoice } from '../ui/dialogs';
+import { confirmDelete, confirmDuplicate, type DeleteChoice } from '../ui/dialogs';
 import { DebugPanel } from '../ui/debug-panel';
 import { debounce, type DebouncedFn } from '../domain/debounce';
 import type { GridModel, HierarchyNoteEntry, StoryEntry } from '../domain/types';
 import { UNASSIGNED, cellKey } from '../domain/types';
-import { parseBoardFile, parseBoardLinks } from '../domain/board-file';
-import { parseWikilink } from './story-attributes';
+import { parseBoardFile, parseBoardLinks, type BoardLink } from '../domain/board-file';
+import { parseWikilink, getFrontmatterValue } from './story-attributes';
+import { computeDuplicateTitle } from '../domain/duplicate';
+import type { DragMode } from '../ui/drag-drop';
 
 /** Custom view type for the board view (stable once released). */
 export const BOARD_VIEW_TYPE = 'usm-board-view';
@@ -410,69 +413,122 @@ export class BoardView extends FileView {
 	/**
 	 * Bound handler for the renderer's story-drop callback (T012).
 	 * `this.onStoryDrop` is passed to the renderer so no re-render is
-	 * scheduled from inside the callback.
+	 * scheduled from inside the callback. An Alt-drag (`mode === 'copy'`,
+	 * FR-043) copies instead of moving — through the same duplicate core
+	 * as the menu (stories never ask, FR-046).
 	 */
 	private readonly onStoryDrop = (
 		entry: StoryEntry,
 		sourceCellKey: string,
 		targetCellKey: string,
 		boundary: number,
+		mode?: DragMode,
 	): void => {
+		if (mode === 'copy') {
+			if (entry.targetPath !== null) {
+				void this.handleDuplicate('story', entry.targetPath).catch(
+					(err: unknown) => {
+						console.error('USM: duplication failed', err);
+					},
+				);
+			}
+			return;
+		}
 		this.handleStoryDrop(entry, sourceCellKey, targetCellKey, boundary);
 	};
 
 	/**
 	 * Bound handler for the renderer's epic-drop callback (T013).
 	 * `this.onEpicDrop` is passed to the renderer so no re-render is
-	 * scheduled from inside the callback.
+	 * scheduled from inside the callback. An Alt-drag (`mode === 'copy'`,
+	 * FR-043) copies instead of moving — objects with children ask first
+	 * (the same dialog as the menu, FR-044).
 	 */
 	private readonly onEpicDrop = (
 		sourcePath: string,
 		sourceBoundary: number,
 		targetBoundary: number,
 		targetColumn: EpicColumnInfo,
+		mode?: DragMode,
 	): void => {
+		if (mode === 'copy') {
+			void this.handleDuplicate('epic', sourcePath).catch((err: unknown) => {
+				console.error('USM: duplication failed', err);
+			});
+			return;
+		}
 		this.handleEpicDrop(sourcePath, sourceBoundary, targetBoundary, targetColumn);
 	};
 
 	/**
 	 * Bound handler for the renderer's task-drop callback (T014).
 	 * `this.onTaskDrop` is passed to the renderer so no re-render is
-	 * scheduled from inside the callback.
+	 * scheduled from inside the callback. An Alt-drag (`mode === 'copy'`,
+	 * FR-043) copies instead of moving — objects with children ask first
+	 * (the same dialog as the menu, FR-044).
 	 */
 	private readonly onTaskDrop = (
 		sourcePath: string,
 		sourceBoundary: number,
 		targetBoundary: number,
 		targetColumn: TaskInfo,
+		mode?: DragMode,
 	): void => {
+		if (mode === 'copy') {
+			void this.handleDuplicate('task', sourcePath).catch((err: unknown) => {
+				console.error('USM: duplication failed', err);
+			});
+			return;
+		}
 		this.handleTaskDrop(sourcePath, sourceBoundary, targetBoundary, targetColumn);
 	};
 
 	/**
 	 * Bound handler for the renderer's activity-drop callback (T015).
 	 * `this.onActivityDrop` is passed to the renderer so no re-render is
-	 * scheduled from inside the callback.
+	 * scheduled from inside the callback. An Alt-drag (`mode === 'copy'`,
+	 * FR-043) copies instead of moving — objects with children ask first
+	 * (the same dialog as the menu, FR-044).
 	 */
 	private readonly onActivityDrop = (
 		sourcePath: string,
 		sourceBoundary: number,
 		targetBoundary: number,
 		targetColumn: ActivityInfo,
+		mode?: DragMode,
 	): void => {
+		if (mode === 'copy') {
+			void this.handleDuplicate('activity', sourcePath).catch(
+				(err: unknown) => {
+					console.error('USM: duplication failed', err);
+				},
+			);
+			return;
+		}
 		this.handleActivityDrop(sourcePath, sourceBoundary, targetBoundary, targetColumn);
 	};
 
 	/**
 	 * Bound handler for the renderer's release-drop callback (T016).
 	 * `this.onReleaseDrop` is passed to the renderer so no re-render is
-	 * scheduled from inside the callback.
+	 * scheduled from inside the callback. An Alt-drag (`mode === 'copy'`,
+	 * FR-043) copies instead of moving — the whole release content copies
+	 * (T024), and objects with children ask first (FR-044).
 	 */
 	private readonly onReleaseDrop = (
 		sourcePath: string,
 		sourceBoundary: number,
 		targetBoundary: number,
+		mode?: DragMode,
 	): void => {
+		if (mode === 'copy') {
+			void this.handleDuplicate('release', sourcePath).catch(
+				(err: unknown) => {
+					console.error('USM: duplication failed', err);
+				},
+			);
+			return;
+		}
 		this.handleReleaseDrop(sourcePath, sourceBoundary, targetBoundary);
 	};
 
@@ -513,9 +569,9 @@ export class BoardView extends FileView {
 	 * at the event position. Edit opens the file in the split view's
 	 * right pane (T009, R-01); Add release runs the US3 release-addition
 	 * flow (T019); Rename starts the inline editor on the object's title
-	 * element (T021, FR-030); Delete runs the US6 deletion flow (T022,
-	 * FR-037–FR-042). Duplicate joins as US7 lands (T024) — unwired
-	 * actions are never rendered.
+	 * element (T021, FR-030); Duplicate runs the US7 duplication flow
+	 * (T024, FR-043–FR-048); Delete runs the US6 deletion flow (T022,
+	 * FR-037–FR-042). Unwired actions are never rendered.
 	 */
 	private readonly onObjectContextMenu = (
 		evt: MouseEvent,
@@ -530,6 +586,13 @@ export class BoardView extends FileView {
 				});
 			},
 			rename: () => this.handleMenuRename(target, titleEl),
+			duplicate: (menuTarget) => {
+				void this.handleDuplicate(menuTarget.kind, menuTarget.path).catch(
+					(err: unknown) => {
+						console.error('USM: duplication failed', err);
+					},
+				);
+			},
 			delete: (menuTarget) => {
 				void this.handleMenuDelete(menuTarget).catch((err: unknown) => {
 					console.error('USM: deletion failed', err);
@@ -1173,10 +1236,32 @@ export class BoardView extends FileView {
 			// Insert immediately after the source epic line; the block (epic +
 			// its stories) is consecutive-grouped per task.
 			insertion = source.bodyLineIndex + 1;
-		} else if (level === 'task') {
-			// Insert after the source task's block = its line plus its child
-			// epic lines.
-			let blockEnd = source.bodyLineIndex;
+		} else {
+			// task/activity: insert after the source's whole block (its line
+			// plus child epic lines / descendant task-epic lines).
+			insertion = this.hierarchyBlockEnd(level, source, links, file) + 1;
+		}
+
+		await addLinkToBoard(this.app, file, insertion, `- [[${this.basenameOf(newFile.path)}]]`);
+		this.renderAfterWrite(file, () => this.startInlineEditForPath(newFile.path, level));
+	}
+
+	/**
+	 * The last body line of a task/activity source's block (T018, extracted
+	 * verbatim so the T024 duplicate flow anchors at the same point): the
+	 * source line plus its child epic lines (task), or the whole descendant
+	 * task/epic block (activity — stories group under epics, not here).
+	 */
+	private hierarchyBlockEnd(
+		level: 'task' | 'activity',
+		source: HierarchyNoteEntry,
+		links: BoardLink[],
+		file: TFile,
+	): number {
+		const sourcePath = source.targetPath;
+		let blockEnd = source.bodyLineIndex;
+		if (level === 'task') {
+			// The task's block = its line plus its child epic lines.
 			for (const link of links) {
 				if (link.lineIndex <= source.bodyLineIndex) {
 					continue;
@@ -1194,11 +1279,9 @@ export class BoardView extends FileView {
 					blockEnd = Math.max(blockEnd, link.lineIndex);
 				}
 			}
-			insertion = blockEnd + 1;
 		} else {
-			// activity: insert after the whole block — the activity line plus
-			// descendant task/epic lines (stories excluded).
-			let blockEnd = source.bodyLineIndex;
+			// activity: the whole block — the activity line plus descendant
+			// task/epic lines (stories excluded).
 			for (const link of links) {
 				if (link.lineIndex === source.bodyLineIndex) {
 					continue;
@@ -1234,11 +1317,8 @@ export class BoardView extends FileView {
 					}
 				}
 			}
-			insertion = blockEnd + 1;
 		}
-
-		await addLinkToBoard(this.app, file, insertion, `- [[${this.basenameOf(newFile.path)}]]`);
-		this.renderAfterWrite(file, () => this.startInlineEditForPath(newFile.path, level));
+		return blockEnd;
 	}
 
 	/**
@@ -1453,6 +1533,247 @@ export class BoardView extends FileView {
 			}
 		}
 		this.renderAfterWrite(boardFile);
+	}
+
+	/**
+	 * T024 (US7) — the duplication flow (FR-043–FR-048): the entry point
+	 * behind the context menu's Duplicate action and the Alt-drag copy.
+	 * Stories copy directly (FR-046); objects with children ask first
+	 * (FR-044 — the dialog copy comes from `en.ts`, never hardcoded). The
+	 * children come from the last render's cache — the state the user is
+	 * looking at when the menu opens or the drag ends.
+	 */
+	private async handleDuplicate(
+		kind: BoardObjectKind,
+		path: string,
+	): Promise<void> {
+		const children = kind === 'story' ? [] : this.collectChildren(kind, path);
+		let withContents = false;
+		if (children.length > 0) {
+			const choice = await confirmDuplicate(this.app, {
+				title: t('dialog.duplicate.title'),
+				message: t('dialog.duplicate.message'),
+			});
+			if (choice === 'cancel') {
+				return;
+			}
+			withContents = choice === 'with-contents';
+		}
+		// The view may have closed while the dialog was open — never copy
+		// when nothing can re-render the outcome (the delete flow's guard).
+		if (this.file === null) {
+			return;
+		}
+		await this.duplicateTree(kind, path, withContents);
+	}
+
+	/**
+	 * The duplicate core (T024). Plans fresh E-10 titles for the source
+	 * and (with contents) its descendants against the board folder's note
+	 * titles, creates the copies with remapped relation slots, then inserts
+	 * the copy group as one contiguous block after the source's board
+	 * position — the add flows' insertion points (story/epic/release: after
+	 * the source line; task/activity: after the source's whole block).
+	 * Notes are created BEFORE the board lines: a refused creation aborts
+	 * before any link is added, so no dangling link can appear. Writes
+	 * touch only the copies and the board file (FR-042 shape).
+	 */
+	private async duplicateTree(
+		kind: BoardObjectKind,
+		sourcePath: string,
+		withContents: boolean,
+	): Promise<void> {
+		const boardFile = this.file;
+		if (boardFile === null) {
+			return;
+		}
+		const sourceFile = this.app.vault.getAbstractFileByPath(
+			sourcePath,
+		) as TFile | null;
+		if (sourceFile === null) {
+			// R-06: the note is gone externally — nothing to copy.
+			return;
+		}
+
+		// The source's board position anchors the copy group. A wikilink may
+		// occur more than once — the first occurrence wins.
+		let sourceBodyLine: number | undefined;
+		if (kind === 'story') {
+			const lines = this.cachedStories()
+				.filter((story) => story.targetPath === sourcePath)
+				.map((story) => story.bodyLineIndex);
+			sourceBodyLine = lines.length > 0 ? Math.min(...lines) : undefined;
+		} else {
+			sourceBodyLine = this.hierarchy.find(
+				(node) => node.kind === kind && node.targetPath === sourcePath,
+			)?.bodyLineIndex;
+		}
+		if (sourceBodyLine === undefined) {
+			// Not on the board (anymore) — nowhere to anchor the copy.
+			return;
+		}
+		const sourceEntry =
+			kind === 'story'
+				? undefined
+				: this.hierarchy.find(
+						(node) => node.kind === kind && node.targetPath === sourcePath,
+					);
+
+		// Plan pass: fresh E-10 titles for the source and every descendant,
+		// computed against the folder's sibling titles plus the titles taken
+		// during this run. The remap (old basename → copy's file name)
+		// rewrites relation slots that point at a copied note; slots pointing
+		// elsewhere (the source's own parent, say) survive untouched.
+		// A child may be linked several times on the board (the delete flow
+		// supports that state) — plan ONE copy per note, first occurrence
+		// winning, mirroring the source anchor rule above.
+		const seen = new Set<string>([sourcePath]);
+		const nodes: DeletionChild[] = [
+			{ path: sourcePath, kind, bodyLineIndex: sourceBodyLine },
+		];
+		if (withContents) {
+			for (const node of this.collectDescendants(
+				kind,
+				sourcePath,
+				new Set([sourcePath]),
+			)) {
+				if (seen.has(node.path)) {
+					continue;
+				}
+				seen.add(node.path);
+				nodes.push(node);
+			}
+		}
+		const taken = new Set(this.folderNoteTitles(boardFile));
+		const remap = new Map<string, string>();
+		const planned: Array<{
+			path: string;
+			kind: BoardObjectKind;
+			title: string;
+			name: string;
+		}> = [];
+		for (const node of nodes) {
+			const title = computeDuplicateTitle(
+				this.noteTitleOf(node.path, node.kind),
+				[...taken],
+			);
+			taken.add(title);
+			const name = sanitizeFileName(title);
+			remap.set(this.basenameOf(node.path), name);
+			planned.push({ path: node.path, kind: node.kind, title, name });
+		}
+
+		// Create pass: notes first (see the doc comment). A name taken
+		// between plan and create (a concurrent edit) refuses the whole
+		// duplicate — the copies made so far stay as plain, unlinked notes.
+		const created: TFile[] = [];
+		for (const item of planned) {
+			const sourceNote = this.app.vault.getAbstractFileByPath(
+				item.path,
+			) as TFile | null;
+			if (sourceNote === null) {
+				// R-06: vanished mid-flow — skip this note, the walk continues.
+				continue;
+			}
+			const content = buildDuplicateContent(
+				await this.app.vault.read(sourceNote),
+				item.title,
+				remap,
+			);
+			const newFile = await createNote(this.app, boardFile, item.name, content);
+			if (newFile === null) {
+				throw new Error(`USM: duplicate name taken: ${item.name}`);
+			}
+			created.push(newFile);
+		}
+
+		// Board pass: the copy group lands as one contiguous block after the
+		// source's position, in walk order.
+		const body = await this.readBoardBody(boardFile);
+		let insertion: number;
+		if (kind === 'task' || kind === 'activity') {
+			insertion =
+				sourceEntry === undefined
+					? sourceBodyLine + 1
+					: this.hierarchyBlockEnd(
+							kind,
+							sourceEntry,
+							parseBoardLinks(body),
+							boardFile,
+						) + 1;
+		} else {
+			insertion = sourceBodyLine + 1;
+		}
+		for (const newFile of created) {
+			await addLinkToBoard(
+				this.app,
+				boardFile,
+				insertion,
+				`- [[${this.basenameOf(newFile.path)}]]`,
+			);
+			insertion += 1;
+		}
+		this.renderAfterWrite(boardFile);
+	}
+
+	/**
+	 * The note's current title — the E-10 input. The kind's title slot:
+	 * `title` for hierarchy notes, `story` falling back to `title` for
+	 * stories (the `renameTitle` cascade); a missing value falls through
+	 * to the file name (the parser's last cascade step).
+	 */
+	private noteTitleOf(path: string, kind: BoardObjectKind): string {
+		const file = this.app.vault.getAbstractFileByPath(path) as TFile | null;
+		if (file === null) {
+			return this.basenameOf(path);
+		}
+		const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+		if (frontmatter !== null && frontmatter !== undefined) {
+			const keys = kind === 'story' ? ['story', 'title'] : ['title'];
+			for (const key of keys) {
+				const raw = getFrontmatterValue(frontmatter, key);
+				if (typeof raw === 'string' && raw.trim().length > 0) {
+					return raw.trim();
+				}
+			}
+		}
+		return this.basenameOf(path);
+	}
+
+	/**
+	 * Titles of every other note in the board's folder — the E-10
+	 * uniqueness scope ("the copied note's siblings"). Reads the vault
+	 * listing, not the parsed board, so an off-board sibling still takes
+	 * its title; the value is the `title`/`story` frontmatter slot, else
+	 * the file name.
+	 */
+	private folderNoteTitles(boardFile: TFile): string[] {
+		const folderOf = (path: string): string => {
+			const index = path.lastIndexOf('/');
+			return index === -1 ? '' : path.slice(0, index);
+		};
+		const boardFolder = folderOf(boardFile.path);
+		const titles: string[] = [];
+		for (const file of this.app.vault.getFiles()) {
+			if (
+				file.path === boardFile.path ||
+				folderOf(file.path) !== boardFolder
+			) {
+				continue;
+			}
+			const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+			const raw =
+				frontmatter === null || frontmatter === undefined
+					? undefined
+					: (getFrontmatterValue(frontmatter, 'title') ??
+							getFrontmatterValue(frontmatter, 'story'));
+			titles.push(
+				typeof raw === 'string' && raw.trim().length > 0
+					? raw.trim()
+					: this.basenameOf(file.path),
+			);
+		}
+		return titles;
 	}
 
 	/** All story entries from the cached grid model (all occurrences). */

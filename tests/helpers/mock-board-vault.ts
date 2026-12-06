@@ -158,6 +158,9 @@ export function createBoardVault(
 				return files.get(path) as TFile;
 			},
 			getAbstractFileByPath: (path: string) => files.get(path) ?? null,
+			// T024: the duplicate flow scopes E-10 uniqueness to the board
+			// folder's siblings — it reads the vault listing, not the board.
+			getFiles: (): TFile[] => [...files.values()],
 		},
 		fileManager: {
 			// Mirrors the real trash semantic: the note leaves the vault and

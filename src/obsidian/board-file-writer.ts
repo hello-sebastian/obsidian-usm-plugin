@@ -167,6 +167,81 @@ export async function clearRelationSlot(
 	});
 }
 
+/** Relation slots a duplicate copy can remap (T024). */
+const DUPLICATE_RELATION_SLOTS: RelationSlot[] = [
+	'activity',
+	'task',
+	'epic',
+	'release',
+];
+
+/**
+ * Build the content of a duplicate copy (T024): the source note's bytes
+ * with the title slot replaced by `newTitle` (the same cascade
+ * `renameTitle` uses: `title` for hierarchy notes, `story` falling back
+ * to `title` for stories) and every relation slot whose wikilink target
+ * is a key of `remap` (old basename → the copy's file name) rewritten to
+ * the copy. The body, extra frontmatter and slot positions survive
+ * byte-for-byte. A note without a frontmatter block is returned
+ * unchanged — its file name carries the title (parser cascade).
+ */
+export function buildDuplicateContent(
+	sourceContent: string,
+	newTitle: string,
+	remap: ReadonlyMap<string, string>,
+): string {
+	const parts = parseBoardFile(sourceContent);
+	if (parts.frontmatter === null) {
+		return sourceContent;
+	}
+	const lines = [...parts.frontmatter];
+	const key = isHierarchyNote(lines)
+		? 'title'
+		: findKeyLine(lines, 'story') !== -1
+			? 'story'
+			: findKeyLine(lines, 'title') !== -1
+				? 'title'
+				: 'story';
+	const titleLine = `${key}: ${yamlScalar(newTitle)}`;
+	const titleIdx = findKeyLine(lines, key);
+	if (titleIdx !== -1) {
+		lines[titleIdx] = titleLine;
+	} else {
+		// Insert the title key before the closing fence (same as
+		// setFrontmatterSlot's absent-slot path).
+		lines.splice(lines.length - 1, 0, titleLine);
+	}
+	for (const slot of DUPLICATE_RELATION_SLOTS) {
+		const idx = findKeyLine(lines, slot);
+		if (idx === -1) {
+			continue;
+		}
+		const line = lines[idx] ?? '';
+		const colon = line.indexOf(':');
+		if (colon === -1) {
+			continue;
+		}
+		// Raw slot values carry the writer's quotes (`"[[Epic1]]"`), but
+		// parseWikilink is anchored — unwrap a matched quote pair first (the
+		// same unwrapping the metadata cache applies to frontmatter).
+		const raw = line.slice(colon + 1).trim();
+		const quoted =
+			raw.length >= 2 &&
+			((raw.startsWith('"') && raw.endsWith('"')) ||
+				(raw.startsWith("'") && raw.endsWith("'")));
+		const link = parseWikilink(quoted ? raw.slice(1, -1) : raw);
+		if (link === null) {
+			continue;
+		}
+		const replacement = remap.get(link.target);
+		if (replacement !== undefined) {
+			const alias = link.alias.length > 0 ? `|${link.alias}` : '';
+			lines[idx] = `${slot}: ${yamlScalar(`[[${replacement}${alias}]]`)}`;
+		}
+	}
+	return serializeBoardFile({ frontmatter: lines, body: parts.body });
+}
+
 /**
  * Set or remove a frontmatter slot in-place (key matching is
  * case-insensitive). An absent slot is inserted before the closing fence

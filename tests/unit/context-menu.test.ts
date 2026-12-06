@@ -3,8 +3,8 @@
  *
  * Covers:
  * - the per-type action list: Edit for every type, Add release for
- *   releases only, Rename and then Delete (T022) appended last; unwired
- *   handlers never render (Duplicate arrives with US7/T024);
+ *   releases only, then Rename, Duplicate (T024) and Delete in spec
+ *   order; unwired handlers never render;
  * - the onClick closures invoke the handler with the original target;
  * - `showObjectContextMenu` adds the items BEFORE showing and calls
  *   `load()` before `showAtMouseEvent` (the Defect-2a lesson from
@@ -84,6 +84,37 @@ describe('buildObjectMenu (T020)', () => {
 
 		const epicActions = buildObjectMenu('epic', storyTarget, handlers);
 		expect(epicActions.map((a) => a.id)).toEqual(['edit', 'rename']);
+	});
+
+	it('renders Duplicate between Rename and Delete when the view supplies it (T024)', () => {
+		const edit = vi.fn();
+		const addRelease = vi.fn();
+		const rename = vi.fn();
+		const duplicate = vi.fn();
+		const del = vi.fn();
+		const handlers = { edit, addRelease, rename, duplicate, delete: del };
+
+		const releaseActions = buildObjectMenu('release', releaseTarget, handlers);
+		expect(releaseActions.map((a) => a.id)).toEqual([
+			'edit',
+			'add-release',
+			'rename',
+			'duplicate',
+			'delete',
+		]);
+		releaseActions[3]?.onClick();
+		expect(duplicate).toHaveBeenCalledWith(releaseTarget);
+
+		for (const kind of ['story', 'activity', 'task', 'epic'] as const) {
+			const target = { ...storyTarget, kind };
+			const actions = buildObjectMenu(kind, target, handlers);
+			expect(actions.map((a) => a.id)).toEqual([
+				'edit',
+				'rename',
+				'duplicate',
+				'delete',
+			]);
+		}
 	});
 
 	it('appends Delete last for every object type when the view supplies it (T022)', () => {

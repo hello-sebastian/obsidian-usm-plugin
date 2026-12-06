@@ -55,6 +55,9 @@ export const en: Record<string, string> = {
 		'Choose what happens to its children: delete them together with the object, or keep them by moving them to Unassigned.',
 	'dialog.delete.with-contents': 'Delete with contents',
 	'dialog.delete.keep-contents': 'Delete but keep contents',
+	'dialog.duplicate.title': 'Duplicate this object?',
+	'dialog.duplicate.message':
+		'Choose what happens to its children: copy them together with the object, or create an empty copy.',
 	'dialog.duplicate.empty': 'Duplicate empty',
 	'dialog.duplicate.with-contents': 'Duplicate with contents',
 	'dialog.cancel': 'Cancel',

@@ -51,7 +51,7 @@ import { t } from './en';
 import { createStoryCard } from './story-card';
 import type { ContextMenuTarget } from './context-menu';
 import { createDoubleClickGate } from './inline-edit';
-import { startDrag, type DragMoveInfo, type SlotHighlight, type SlotHighlightKind } from './drag-drop';
+import { startDrag, type DragMode, type DragMoveInfo, type SlotHighlight, type SlotHighlightKind } from './drag-drop';
 
 /** The four header levels that can carry a wikilink value (FR-007). */
 type HeaderLevel = 'activity' | 'task' | 'epic' | 'release';
@@ -71,12 +71,14 @@ export interface StorySlot {
 	boundary: number;
 }
 
-/** Called by the renderer on a story-drop (T012). */
+/** Called by the renderer on a story-drop (T012). `mode` is the drag's
+ *  move/copy mode (T024: Alt-drag copies). */
 export type StoryDropCallback = (
 	entry: StoryEntry,
 	sourceCellKey: string,
 	targetCellKey: string,
 	boundary: number,
+	mode?: DragMode,
 ) => void;
 
 /**
@@ -106,12 +108,14 @@ export interface EpicSlot extends SlotHighlight {
 	targetColumn: EpicColumnInfo;
 }
 
-/** Called by the renderer on an epic-drop (T013). */
+/** Called by the renderer on an epic-drop (T013). `mode` is the drag's
+ *  move/copy mode (T024: Alt-drag copies). */
 export type EpicDropCallback = (
 	sourcePath: string,
 	sourceBoundary: number,
 	targetBoundary: number,
 	targetColumn: EpicColumnInfo,
+	mode?: DragMode,
 ) => void;
 
 /**
@@ -134,12 +138,14 @@ export interface TaskSlot extends SlotHighlight {
 	targetTaskKey: string;
 }
 
-/** Called by the renderer on a task-drop (T014). */
+/** Called by the renderer on a task-drop (T014). `mode` is the drag's
+ *  move/copy mode (T024: Alt-drag copies). */
 export type TaskDropCallback = (
 	sourcePath: string,
 	sourceBoundary: number,
 	targetBoundary: number,
 	targetColumn: TaskInfo,
+	mode?: DragMode,
 ) => void;
 
 /**
@@ -160,12 +166,14 @@ export interface ActivitySlot extends SlotHighlight {
 	targetActivityKey: string;
 }
 
-/** Called by the renderer on an activity-drop (T015). */
+/** Called by the renderer on an activity-drop (T015). `mode` is the
+ *  drag's move/copy mode (T024: Alt-drag copies). */
 export type ActivityDropCallback = (
 	sourcePath: string,
 	sourceBoundary: number,
 	targetBoundary: number,
 	targetColumn: ActivityInfo,
+	mode?: DragMode,
 ) => void;
 
 /**
@@ -178,11 +186,13 @@ export interface ReleaseSlot extends SlotHighlight {
 	boundary: number;
 }
 
-/** Called by the renderer on a release-drop (T016). */
+/** Called by the renderer on a release-drop (T016). `mode` is the drag's
+ *  move/copy mode (T024: Alt-drag copies). */
 export type ReleaseDropCallback = (
 	sourcePath: string,
 	sourceBoundary: number,
 	targetBoundary: number,
+	mode?: DragMode,
 ) => void;
 
 /**
@@ -289,7 +299,7 @@ export class BoardRenderer {
 		}
 		const slot = computeStorySlot(this.containerEl, info.x, info.y);
 		if (slot !== null) {
-			this.onStoryDrop?.(op.entry, op.sourceCellKey, slot.cellKey, slot.boundary);
+			this.onStoryDrop?.(op.entry, op.sourceCellKey, slot.cellKey, slot.boundary, info.mode);
 		}
 	};
 
@@ -312,7 +322,7 @@ export class BoardRenderer {
 		}
 		const slot = computeEpicSlot(this.containerEl, info.x, info.y, this.renderedColumns);
 		if (slot !== null) {
-			this.onEpicDrop?.(op.targetPath, op.sourceBoundary, slot.boundary, slot.targetColumn);
+			this.onEpicDrop?.(op.targetPath, op.sourceBoundary, slot.boundary, slot.targetColumn, info.mode);
 		}
 	};
 
@@ -350,7 +360,7 @@ export class BoardRenderer {
 			this.onTaskDrop?.(op.targetPath, op.sourceBoundary, slot.boundary, {
 				activityKey: slot.targetActivityKey,
 				taskKey: slot.targetTaskKey,
-			});
+			}, info.mode);
 		}
 	};
 
@@ -387,7 +397,7 @@ export class BoardRenderer {
 		if (slot !== null) {
 			this.onActivityDrop?.(op.targetPath, op.sourceBoundary, slot.boundary, {
 				activityKey: slot.targetActivityKey,
-			});
+			}, info.mode);
 		}
 	};
 
@@ -419,7 +429,7 @@ export class BoardRenderer {
 		}
 		const slot = computeReleaseSlot(this.containerEl, info.x, info.y);
 		if (slot !== null) {
-			this.onReleaseDrop?.(op.sourcePath, op.sourceBoundary, slot.boundary);
+			this.onReleaseDrop?.(op.sourcePath, op.sourceBoundary, slot.boundary, info.mode);
 		}
 	};
 
