@@ -337,6 +337,10 @@ One module owns all formatting and ordering of the board file's content: it arra
 
 - **FR-068**: An activity or task note without epic descendants MUST render as an empty header group — an empty activity as its own placeholder column, an empty task nested under its parent activity's group — so the note stays visible right after it is added and after its last epic leaves. Empty groups follow the epic-derived groups and precede the trailing Unassigned group; a task whose parent activity does not resolve has no board position.
 
+**Column surface (FR-069)**
+
+- **FR-069**: Every epic-column container fills the full height of its release row — the height of the tallest column in the row (Figma "Task Column") — while the "+ Add story" button remains directly below the last card; the space below the button belongs to the column surface, never pinning the button to the column bottom.
+
 ### Key Entities
 
 - **Board note (existing)**: the source of truth; body = a single, interleaved, display-order list of links — hierarchy notes (releases, activities, tasks, epics) and story links interleaved together in one flat list, in the order the board renders. The order is the user's visual order on the board. Frontmatter holds board-level settings (`usm-board`, `usm-view`, plus new board-level settings); the 001-era `usm-release-order` attribute is removed (clean break).

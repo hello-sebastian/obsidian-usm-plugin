@@ -222,6 +222,16 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 
 ---
 
+## Phase 16: Refine — full-height epic column surfaces (Priority: P3)
+
+**Purpose**: Approved `/speckit.refine` fix — the epic-column container hugged its content (`.usm-release-grid` used `align-items: start`), so a column with fewer stories than the release's tallest column rendered shorter than the row instead of filling it (Figma "Task Column"). FR-069: every epic-column surface fills the full release-row height while the "+ Add story" button stays directly below the last card.
+
+- [x] T033 [US3] Epic column surfaces fill the release row ([FR-069](spec.md)) — `styles.css`: `.usm-release-grid` switches to `align-items: stretch` (the column surface fills the row height; the `.usm-release-grid`, `.usm-epic-column` and `.usm-add-story-btn` comments updated); the "+ Add story" button stays directly below the last card (top-aligned flex column, no bottom pinning); structural CSS assertions updated in `tests/integration/add-story-btn.test.ts` (stretch + a `justify-content: flex-end` regression guard on the column) — verification: tsc + lint + build green; full test suite 889/891 (2 failures pre-existing and unrelated — catalog determinism gate, render-perf budget — proven by re-running both suites with the phase diff stashed); visual confirmation by the user in their running Obsidian instance
+
+**Checkpoint**: Every column in a release row renders at the row's full height; the Add story button stays below the last card; the board file and drag/drop wiring are unaffected
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
@@ -234,6 +244,7 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
   - US11 (P3): after US1 + US3 + US6 + US7 (all write paths) — verifies the single-owner pipeline end-to-end
 - **Polish (Phase 14)**: Depends on all desired user stories being complete
 - **Refine (Phase 15)**: Independent of Phase 14 — the empty-group rendering fix (FR-068) is offline-complete and commits separately
+- **Refine (Phase 16)**: Independent of Phase 14 — the full-height column surface fix (FR-069) is offline-complete and commits separately
 
 ### User Story Dependencies
 

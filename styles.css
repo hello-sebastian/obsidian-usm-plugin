@@ -276,8 +276,10 @@ Epic column (Figma "Task Column" — Add story instance). Ghost variant
 (Figma Button set 204:462 — State=Default/Hover, Variant=Ghost):
 transparent, unbordered, radius 5, height 30px, padding 7px 12px, 13px
 normal-weight label (text/normal), 14px plus glyph; on hover a fill. The
-columns are content-height, so the button sits right below the cards
-(8px gap) — it is not pinned to the bottom of the column. */
+column surface stretches to the full release-row height (FR-069), yet the
+button stays directly below the last card (8px gap): the flex column is
+top-aligned, so the leftover space sits below the button — it is never
+pinned to the column bottom. */
 .usm-add-story-btn {
 	display: flex;
 	align-self: stretch;
@@ -355,20 +357,22 @@ columns are content-height, so the button sits right below the cards
 
 /* One grid per release section. Uses the identical --usm-grid-cols template
 as the header block so columns align across the header and all sections by
-construction (R-18). */
+construction (R-18). Columns stretch to the full row height (align-items:
+stretch) so every Epic column surface fills the release row (FR-069); the
+leftover space of a short column belongs to the column, not the page. */
 .usm-release-grid {
 	display: grid;
 	grid-template-columns: var(--usm-grid-cols);
 	gap: var(--size-4-1);
-	align-items: start;
+	align-items: stretch;
 	align-content: start;
 }
 
 /* One Epic leaf column within a release grid; holds the story cards for
-that column in this release (FR-008). */
-/* One Epic leaf column within a release grid; holds the story cards for
 that column in this release (FR-008). Rendered as a light rounded container
-(US9, Figma "Task Column") so the cards sit on a distinct surface. */
+(US9, Figma "Task Column") so the cards sit on a distinct surface; the grid
+stretches the column to the full release-row height (FR-069), so a column
+with fewer cards keeps the row's surface instead of hugging its content. */
 .usm-epic-column {
 	grid-column: var(--usm-col);
 	display: flex;

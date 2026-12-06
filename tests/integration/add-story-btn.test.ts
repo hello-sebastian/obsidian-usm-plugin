@@ -1,14 +1,16 @@
 /**
  * Structural tests for the full-width "+ Add story" button (T017).
  *
- * Figma ("Task Column", and the Button set — Ghost variant): the button
+ * Figma ("Task Column", and the Button set — Ghost variant): the column
+ * surface fills the full release-row height (FR-069), and the button
  * stretches to the column content width, sits directly below the cards
  * (8px gap — it is NOT pinned to the column bottom), is left-aligned
  * (icon, 8px gap, label), 30px tall, 13px normal-weight label, 14px icon.
  *
  * jsdom cannot compute layout, so these tests assert the DOM structure
  * (button presence / position / label) and the static styles.css rules.
- * Pixel-level verification happens in the live e2e check (usm-e2e skill).
+ * Pixel-level verification happens in the user's live Obsidian session
+ * (and the usm-e2e skill for future manual runs).
  */
 // @vitest-environment jsdom
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -117,7 +119,7 @@ describe('T017 — full-width "+ Add story" button (Figma Task Column)', () => {
 		const css = readFileSync(STYLES_CSS, 'utf8');
 		const block = cssBlock('.usm-add-story-btn', css);
 		// Not pinned to the bottom (the Figma button sits directly below
-		// the cards, in a content-height column).
+		// the cards, even when the column surface stretches to the row).
 		expect(block).not.toContain('margin-top: auto');
 		expect(block).not.toContain('inline-flex');
 		// Ghost variant: full-width, left-aligned, 13px/400 label, 30px height.
@@ -128,8 +130,19 @@ describe('T017 — full-width "+ Add story" button (Figma Task Column)', () => {
 		expect(block).toContain('color: var(--text-normal)');
 		const iconBlock = cssBlock('.usm-add-story-btn svg', css);
 		expect(iconBlock).toContain('14px');
-		// Content-height columns (Figma Task Column).
+		// Full-height column surfaces (FR-069, Figma Task Column): the grid
+		// stretches every column to the release-row height.
 		const releaseGrid = cssBlock('.usm-release-grid', css);
-		expect(releaseGrid).toContain('align-items: start');
+		expect(releaseGrid).toContain('align-items: stretch');
+		// The stretched column must keep the button below the cards: any
+		// bottom-pin mechanism would break FR-069 — a flex-end/space-between/
+		// end justification on the column, or a growing cards block.
+		const columnBlock = cssBlock('.usm-epic-column', css);
+		expect(columnBlock).not.toContain('justify-content: flex-end');
+		expect(columnBlock).not.toContain('justify-content: space-between');
+		expect(columnBlock).not.toContain('justify-content: end');
+		const cardsBlock = cssBlock('.usm-epic-column-cards', css);
+		expect(cardsBlock).not.toContain('margin-top: auto');
+		expect(cardsBlock).not.toContain('flex: 1');
 	});
 });
