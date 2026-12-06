@@ -135,7 +135,7 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 
 **Independent Test**: Delete a story (no dialog); delete an epic with stories and confirm the dialog lists both options; verify the resulting md files and board file reflect the chosen outcome.
 
-- [ ] T022 [US6] Implement the deletion flow — story deletion (no dialog) and the children-confirmation flow for Epic/Task/Activity/Release in src/obsidian/board-view.ts + src/obsidian/board-file-writer.ts: with-contents deletes the note, the link, and all child objects recursively; keep-contents deletes the object and link and moves children (stories and child hierarchy) to Unassigned with order preserved — releases keep "keep contents" by clearing the `release` attribute on the stories; via `app.fileManager.trashFile` (research R-06, [E-01](#e-01))
+- [X] T022 [US6] Implement the deletion flow — story deletion (no dialog) and the children-confirmation flow for Epic/Task/Activity/Release in src/obsidian/board-view.ts + src/obsidian/board-file-writer.ts: with-contents deletes the note, the link, and all child objects recursively; keep-contents deletes the object and link and moves children (stories and child hierarchy) to Unassigned with order preserved — releases keep "keep contents" by clearing the `release` attribute on the stories; via `app.fileManager.trashFile` (research R-06, [E-01](#e-01))
 
 **Checkpoint**: User Stories 1–6 are all functional and independently testable
 

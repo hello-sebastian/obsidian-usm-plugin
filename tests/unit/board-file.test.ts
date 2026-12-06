@@ -12,7 +12,7 @@ import {
 	parseBoardFile,
 	serializeBoardFile,
 	parseBoardLinks,
-	removeLinkLine,
+	removeLinkLines,
 	insertLinkLine,
 	moveLinkLine,
 	extractLinkBlock,
@@ -127,9 +127,9 @@ describe('parseBoardLinks', () => {
 describe('link-list operations', () => {
 	const body = ['# H', '- [[A]]', '', '- [[B]]', '- [[C]]', '# Tail'];
 
-	it('removeLinkLine removes only the target line', () => {
-		const next = removeLinkLine(body, 3);
-		expect(next).toEqual(['# H', '- [[A]]', '', '- [[C]]', '# Tail']);
+	it('removeLinkLines removes every given line in one pass', () => {
+		const next = removeLinkLines(body, [1, 3]);
+		expect(next).toEqual(['# H', '', '- [[C]]', '# Tail']);
 	});
 
 	it('insertLinkLine inserts before the given line index', () => {

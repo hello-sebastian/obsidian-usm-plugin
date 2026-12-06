@@ -97,6 +97,13 @@ export interface BoardVaultMock {
 	app: App;
 	file: (path: string) => TFile;
 	content: (path: string) => string;
+	/** Paths passed to `fileManager.trashFile`, in call order (T022). */
+	trashed: string[];
+	/**
+	 * Drop a file from the vault outside any flow — simulates a note
+	 * deleted externally while the view still shows it (FR-041/R-06).
+	 */
+	remove: (path: string) => void;
 	/** Deliver a `metadataCache`/`vault` event to the view's listeners. */
 	fire: (event: string, file: TFile) => void;
 }
@@ -117,6 +124,7 @@ export function createBoardVault(
 		}
 	};
 	refresh();
+	const trashed: string[] = [];
 	const listeners: Array<{ name: string; cb: (file: TFile) => void }> = [];
 	const on = (name: string, cb: (file: TFile) => void) => {
 		listeners.push({ name, cb });
@@ -151,10 +159,24 @@ export function createBoardVault(
 			},
 			getAbstractFileByPath: (path: string) => files.get(path) ?? null,
 		},
+		fileManager: {
+			// Mirrors the real trash semantic: the note leaves the vault and
+			// is recorded instead of permanently removed (FR-041).
+			trashFile: async (f: TFile): Promise<void> => {
+				trashed.push(f.path);
+				store.delete(f.path);
+				refresh();
+			},
+		},
 		workspace: { openLinkText: () => {} },
 	} as unknown as App;
 	return {
 		app,
+		trashed,
+		remove: (path: string): void => {
+			store.delete(path);
+			refresh();
+		},
 		file: (path: string): TFile => {
 			const file = files.get(path);
 			if (file === undefined) {

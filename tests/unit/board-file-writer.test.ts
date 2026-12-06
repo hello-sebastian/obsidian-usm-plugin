@@ -2,21 +2,20 @@
  * Unit tests for the board-file writer (T006, E-01).
  *
  * Covers `createNote`, `renameTitle`, `deleteNote` and the board-body link
- * operations (`addLinkToBoard`, `removeLinkFromBoard`, `moveLinkInBoard`)
+ * operations (`addLinkToBoard`, `moveLinkInBoard`, `removeBoardLinks`)
  * through a minimal in-memory vault mock (no Obsidian runtime required):
  * - notes are created in the board note's folder and never overwritten (FR-027)
  * - rename touches the frontmatter only — the md body is never modified (FR-033)
  * - deletion moves the file through the FileManager trash (FR-041)
  * - body link operations preserve non-link lines (FR-029)
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { App, TFile } from 'obsidian';
 import {
 	createNote,
 	renameTitle,
 	deleteNote,
 	addLinkToBoard,
-	removeLinkFromBoard,
 	moveLinkInBoard,
 } from '../../src/obsidian/board-file-writer';
 
@@ -258,14 +257,6 @@ describe('board-body link operations (T006)', () => {
 		expect(lines[4]).toBe('# Board');
 	});
 
-	it('removes a link line from the body', async () => {
-		const { app, contents } = createMockApp({ 'Board.md': BODY.join('\n') });
-		await removeLinkFromBoard(app, boardFile(), 3);
-		const next = contents.get('Board.md') ?? '';
-		expect(next.split('\n')).not.toContain('- [[S1]]');
-		expect(next.split('\n')).toContain('- [[S2]]');
-	});
-
 	it('moves a link line within the body', async () => {
 		const { app, contents } = createMockApp({ 'Board.md': BODY.join('\n') });
 		await moveLinkInBoard(app, boardFile(), 3, 4);
@@ -474,6 +465,82 @@ describe('moveStoryInBoard (T012)', () => {
 			moveStoryInBoard(app, { path: 'Board.md', basename: 'Board' } as TFile, entry, plan),
 		).rejects.toThrow(/story line/i);
 		expect(contents.get('Board.md')).toBe(boardWithTwoStories());
+	});
+});
+
+// --- removeBoardLinks (T022 round 2) ----------------------------------------
+
+import { removeBoardLinks } from '../../src/obsidian/board-file-writer';
+
+describe('removeBoardLinks (T022 round 2)', () => {
+	const board = [
+		'---',
+		'usm-board: true',
+		'---',
+		'- [[S1]]',
+		'- [[S2]]',
+		'- [[S3]]',
+		'',
+	].join('\n');
+	const files = (): Record<string, string> => ({
+		'Board.md': board,
+		'S1.md': '---\nstory: S1\n---\n',
+		'S2.md': '---\nstory: S2\n---\n',
+		'S3.md': '---\nstory: S3\n---\n',
+	});
+
+	it('removes every matched line in ONE verified pass (single write)', async () => {
+		const { app, contents } = createMockAppWithCache(files());
+		const processSpy = vi.spyOn(app.vault, 'process');
+		// Body lines: 0='- [[S1]]', 1='- [[S2]]', 2='- [[S3]]'.
+		await removeBoardLinks(app, boardFile(), [
+			{ lineIndex: 0, targetPath: 'S1.md' },
+			{ lineIndex: 2, targetPath: 'S3.md' },
+		]);
+		const next = contents.get('Board.md') ?? '';
+		expect(next).not.toContain('- [[S1]]');
+		expect(next).toContain('- [[S2]]');
+		expect(next).not.toContain('- [[S3]]');
+		// The whole batch is one vault.process call — not one per line.
+		expect(processSpy).toHaveBeenCalledTimes(1);
+	});
+
+	it('refuses when a line resolves to a DIFFERENT note — and writes nothing', async () => {
+		const { app, contents } = createMockAppWithCache(files());
+		// Concurrent edit inside the render→delete window: the cached index
+		// 0 expected S1, but the body now holds S2's link there.
+		const shifted = board.replace('- [[S1]]', '- [[S2]]');
+		contents.set('Board.md', shifted);
+		await expect(
+			removeBoardLinks(app, boardFile(), [
+				{ lineIndex: 0, targetPath: 'S1.md' },
+			]),
+		).rejects.toThrow(/mismatch/i);
+		// The refusal wrote nothing — the board is byte-identical.
+		expect(contents.get('Board.md')).toBe(shifted);
+	});
+
+	it('refuses when the line is no longer a link — and writes nothing', async () => {
+		const { app, contents } = createMockAppWithCache(files());
+		const edited = board.replace('- [[S1]]', 'S1 (gone)');
+		contents.set('Board.md', edited);
+		await expect(
+			removeBoardLinks(app, boardFile(), [
+				{ lineIndex: 0, targetPath: 'S1.md' },
+			]),
+		).rejects.toThrow(/not found/i);
+		expect(contents.get('Board.md')).toBe(edited);
+	});
+
+	it('accepts a line whose target no longer resolves (R-06) and removes it', async () => {
+		const { app, contents } = createMockAppWithCache({
+			'Board.md': '---\nusm-board: true\n---\n- [[S1]]\n',
+			// S1.md deliberately absent: the note was deleted externally.
+		});
+		await removeBoardLinks(app, boardFile(), [
+			{ lineIndex: 0, targetPath: 'S1.md' },
+		]);
+		expect(contents.get('Board.md')).toBe('---\nusm-board: true\n---\n');
 	});
 });
 

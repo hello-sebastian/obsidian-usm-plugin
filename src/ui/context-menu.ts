@@ -13,8 +13,8 @@
  * hover "+" button covers add; wiring a menu Add needs a plan decision.)
  *
  * Only actions whose handler the view supplies are rendered — Duplicate
- * and Delete arrive with US6/US7 (T022/T024) and Rename with US5 (T021),
- * so an unwired action never appears as a dead menu entry.
+ * arrives with US7 (T024), Delete with US6 (T022) and Rename with US5
+ * (T021), so an unwired action never appears as a dead menu entry.
  *
  * The menu is built like `showViewSwitchMenu` in board-view.ts: items are
  * added BEFORE the menu is shown and `load()` runs first, otherwise
@@ -51,12 +51,13 @@ export interface ContextMenuHandlers {
 	edit?: (target: ContextMenuTarget) => void;
 	addRelease?: (target: ContextMenuTarget) => void;
 	rename?: (target: ContextMenuTarget) => void;
+	delete?: (target: ContextMenuTarget) => void;
 }
 
 /**
  * Build the per-type action list for `target` (pure — no DOM, no Obsidian
- * runtime). Order follows the spec: Edit first, Add release second for
- * releases, Rename last among the wired actions.
+ * runtime). Order follows the spec (research R-07): Edit first, Add
+ * release second for releases, then Rename and Delete last.
  */
 export function buildObjectMenu(
 	kind: BoardObjectKind,
@@ -85,6 +86,14 @@ export function buildObjectMenu(
 			id: 'rename',
 			label: t('menu.rename'),
 			onClick: () => handlers.rename?.(target),
+		});
+	}
+	if (handlers.delete !== undefined) {
+		actions.push({
+			id: 'delete',
+			label: t('menu.delete'),
+			icon: 'trash',
+			onClick: () => handlers.delete?.(target),
 		});
 	}
 	return actions;

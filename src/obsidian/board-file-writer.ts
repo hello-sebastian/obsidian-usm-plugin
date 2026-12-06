@@ -22,7 +22,7 @@ import {
 	moveLinkLine,
 	parseBoardFile,
 	parseBoardLinks,
-	removeLinkLine,
+	removeLinkLines,
 	serializeBoardFile,
 } from '../domain/board-file';
 
@@ -136,6 +136,35 @@ export async function deleteNote(app: App, file: TFile): Promise<void> {
 		return;
 	}
 	await app.vault.delete(file);
+}
+
+/** Frontmatter relation slots a deletion can clear on a child note (T022). */
+export type RelationSlot = 'activity' | 'task' | 'epic' | 'release';
+
+/**
+ * Clear one relation slot on a child note (T022 keep-contents): the slot
+ * line is removed when present, a note without the slot is returned
+ * unchanged. Only the slot line is touched — every other byte of the note
+ * survives (FR-042).
+ */
+export async function clearRelationSlot(
+	app: App,
+	file: TFile,
+	slot: RelationSlot,
+): Promise<void> {
+	await app.vault.process(file, (content) => {
+		const parts = parseBoardFile(content);
+		if (parts.frontmatter === null) {
+			return content;
+		}
+		const lines = [...parts.frontmatter];
+		const next = setFrontmatterSlot(lines, slot, null);
+		if (next.length === lines.length) {
+			// Slot absent — nothing to clear; keep the bytes identical.
+			return content;
+		}
+		return serializeBoardFile({ frontmatter: next, body: parts.body });
+	});
 }
 
 /**
@@ -370,15 +399,61 @@ export async function addLinkToBoard(
 	);
 }
 
-/** Remove the board body line at `lineIndex`. */
-export async function removeLinkFromBoard(
+/**
+ * One board-body line to remove, with the target the cached parse expected
+ * (T022 round 2): the writer re-verifies the line still points at it before
+ * mutating — the same convention as {@link moveStoryInBoard}.
+ */
+export interface BoardLineRemoval {
+	/** Body line index recorded by the cached parse. */
+	lineIndex: number;
+	/** Resolved note path the cached parse resolved the link to. */
+	targetPath: string;
+}
+
+/**
+ * Remove several board-body lines in ONE verified pass (T022 round 2).
+ *
+ * Every removal carries the target the cached parse expected; the writer
+ * re-resolves the current line's link (`parseBoardLinks` + the metadata
+ * cache) and mirrors `moveStoryInBoard`'s mismatch convention: a line that
+ * now resolves to a DIFFERENT note — or is no longer a link — refuses the
+ * whole write. `vault.process` aborts on the throw, so nothing is written
+ * and the caller can abort the delete before trashing any note (no
+ * wrong-line removal, no half-delete).
+ *
+ * One deliberate deviation from the move flows: a line whose target
+ * resolves to NO file is accepted. It cannot be another existing note's
+ * line, and R-06 requires the link of an externally deleted note to be
+ * cleaned up when that note is deleted through the board.
+ */
+export async function removeBoardLinks(
 	app: App,
 	boardFile: TFile,
-	lineIndex: number,
+	removals: readonly BoardLineRemoval[],
 ): Promise<void> {
-	await writeBoardBody(app, boardFile, (body) =>
-		removeLinkLine(body, lineIndex),
-	);
+	if (removals.length === 0) {
+		return;
+	}
+	await writeBoardBody(app, boardFile, (body) => {
+		const links = parseBoardLinks(body);
+		const drop = new Set<number>();
+		for (const removal of removals) {
+			const link = links.find((l) => l.lineIndex === removal.lineIndex);
+			if (link === undefined) {
+				throw new Error('Board line not found — refusing to delete');
+			}
+			const dest = app.metadataCache.getFirstLinkpathDest(
+				link.target,
+				boardFile.path,
+			);
+			if (dest !== null && dest.path !== removal.targetPath) {
+				throw new Error('Board line mismatch — refusing to delete');
+			}
+			drop.add(removal.lineIndex);
+		}
+		return removeLinkLines(body, [...drop]);
+	});
 }
 
 /**

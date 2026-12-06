@@ -49,7 +49,10 @@ export const en: Record<string, string> = {
 	// Panning (T011, US10) — hint for the Space-panning affordance
 	'panning.hint': 'Hold Space to pan the board',
 
-	// Children-confirmation dialogs (T010)
+	// Children-confirmation dialogs (T010, T022)
+	'dialog.delete.title': 'Delete this object?',
+	'dialog.delete.message':
+		'Choose what happens to its children: delete them together with the object, or keep them by moving them to Unassigned.',
 	'dialog.delete.with-contents': 'Delete with contents',
 	'dialog.delete.keep-contents': 'Delete but keep contents',
 	'dialog.duplicate.empty': 'Duplicate empty',

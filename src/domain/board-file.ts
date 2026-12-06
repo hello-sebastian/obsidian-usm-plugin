@@ -112,9 +112,13 @@ export function parseBoardLinks(body: string[]): BoardLink[] {
 	return links;
 }
 
-/** Return the body without the line at `lineIndex`. */
-export function removeLinkLine(body: string[], lineIndex: number): string[] {
-	return body.filter((_, i) => i !== lineIndex);
+/** Return the body without the lines at `lineIndices` (single pass). */
+export function removeLinkLines(
+	body: string[],
+	lineIndices: readonly number[],
+): string[] {
+	const drop = new Set(lineIndices);
+	return body.filter((_, i) => !drop.has(i));
 }
 
 /**

@@ -45,6 +45,7 @@ import { startInlineEdit } from '../ui/inline-edit';
 import {
 	buildObjectMenu,
 	showObjectContextMenu,
+	type BoardObjectKind,
 	type ContextMenuTarget,
 } from '../ui/context-menu';
 import { openInSplitView } from '../ui/split-view';
@@ -59,19 +60,24 @@ import { BoardRenderer } from '../ui/board-renderer';
 import type { ActivityInfo, EpicColumnInfo, TaskInfo } from '../ui/board-renderer';
 import {
 	addLinkToBoard,
+	clearRelationSlot,
 	createNote,
+	deleteNote,
 	moveActivityInBoard,
 	moveEpicInBoard,
 	moveReleaseInBoard,
+	removeBoardLinks,
 	renameTitle,
 	moveStoryInBoard,
 	moveTaskInBoard,
 	type ActivityMovePlan,
+	type BoardLineRemoval,
 	type EpicMovePlan,
 	type ReleaseMovePlan,
 	type StoryMovePlan,
 	type TaskMovePlan,
 } from './board-file-writer';
+import { confirmDelete, type DeleteChoice } from '../ui/dialogs';
 import { DebugPanel } from '../ui/debug-panel';
 import { debounce, type DebouncedFn } from '../domain/debounce';
 import type { GridModel, HierarchyNoteEntry, StoryEntry } from '../domain/types';
@@ -115,6 +121,18 @@ const markdownViewsWithSwitchAction = new WeakSet<MarkdownView>();
  * actually added (the add is deferred behind an async board check).
  */
 const markdownViewSwitchActionEls = new WeakMap<MarkdownView, HTMLElement>();
+
+/**
+ * A child discovered under a deletable object (T022 deletion flow): the
+ * resolved note path (identity — never the title, T021a), the child's kind
+ * (for recursive descendant discovery) and its board-body line index (for
+ * link removal).
+ */
+interface DeletionChild {
+	path: string;
+	kind: BoardObjectKind;
+	bodyLineIndex: number;
+}
 
 /**
  * Dual-mode view for board notes. See the module doc for the design.
@@ -495,8 +513,9 @@ export class BoardView extends FileView {
 	 * at the event position. Edit opens the file in the split view's
 	 * right pane (T009, R-01); Add release runs the US3 release-addition
 	 * flow (T019); Rename starts the inline editor on the object's title
-	 * element (T021, FR-030). Duplicate/Delete join as US6/US7 land
-	 * (T022/T024) — unwired actions are never rendered.
+	 * element (T021, FR-030); Delete runs the US6 deletion flow (T022,
+	 * FR-037–FR-042). Duplicate joins as US7 lands (T024) — unwired
+	 * actions are never rendered.
 	 */
 	private readonly onObjectContextMenu = (
 		evt: MouseEvent,
@@ -511,6 +530,11 @@ export class BoardView extends FileView {
 				});
 			},
 			rename: () => this.handleMenuRename(target, titleEl),
+			delete: (menuTarget) => {
+				void this.handleMenuDelete(menuTarget).catch((err: unknown) => {
+					console.error('USM: deletion failed', err);
+				});
+			},
 		});
 		showObjectContextMenu(evt, actions);
 	};
@@ -1323,6 +1347,222 @@ export class BoardView extends FileView {
 				});
 			},
 		});
+	}
+
+	/**
+	 * Deletion flow (T022, US6 / FR-037–FR-042): a story deletes directly —
+	 * its note goes to the trash and its board link is removed, no dialog
+	 * (FR-041). Epic/Task/Activity/Release with children ask first (FR-038):
+	 * "Delete with contents" trashes the object and every descendant
+	 * recursively (FR-039, R-06); "Delete but keep contents" trashes only
+	 * the object and clears the parent relation on each direct child, so
+	 * children land in Unassigned with order preserved (FR-040); Cancel
+	 * writes nothing.
+	 *
+	 * Children are discovered from the view's cached parse — identity is the
+	 * resolved note path, never the display title (T021a). The relation slot
+	 * a child uses to point at its parent is named after the parent's kind
+	 * (`epic:` / `task:` / `activity:` / `release:`), so keep-contents clears
+	 * `target.kind` on every direct child. A note already deleted externally
+	 * is handled gracefully: its link is still removed, nothing throws (R-06).
+	 * The board links are removed FIRST as one verified batch — the writer
+	 * re-resolves every line against the current body (mirroring the move
+	 * flows' mismatch convention), so a concurrent board edit inside the
+	 * dialog window aborts the whole delete before any note is trashed.
+	 * Writes touch only the deleted objects, the relation-cleared children
+	 * and the board file (FR-042).
+	 */
+	private async handleMenuDelete(target: ContextMenuTarget): Promise<void> {
+		const boardFile = this.file;
+		if (boardFile === null) {
+			return;
+		}
+		// Stories delete directly (FR-041); objects with children ask first
+		// (FR-038). The cache is from the last render — the same state the
+		// user is looking at when they open the menu.
+		const children =
+			target.kind === 'story'
+				? []
+				: this.collectChildren(target.kind, target.path);
+		let outcome: DeleteChoice = 'with-contents';
+		if (children.length > 0) {
+			const choice = await confirmDelete(this.app, {
+				title: t('dialog.delete.title'),
+				message: t('dialog.delete.message'),
+			});
+			if (choice === 'cancel') {
+				return;
+			}
+			outcome = choice;
+		}
+		// The view may have closed while the dialog was open — never half-
+		// delete (note trashed, board link left behind) when nothing can
+		// re-render the outcome.
+		if (this.file === null) {
+			return;
+		}
+		// Deletion set: the object's own board lines (a wikilink may occur
+		// more than once), plus every descendant for "with contents".
+		const trashPaths = new Set<string>([target.path]);
+		const removals: BoardLineRemoval[] = this.boardLinesOf(
+			target.kind,
+			target.path,
+		);
+		if (outcome === 'with-contents') {
+			for (const descendant of this.collectDescendants(
+				target.kind,
+				target.path,
+				new Set<string>([target.path]),
+			)) {
+				trashPaths.add(descendant.path);
+				removals.push({
+					lineIndex: descendant.bodyLineIndex,
+					targetPath: descendant.path,
+				});
+			}
+		}
+		// The board write goes FIRST, as one verified batch: every line must
+		// still resolve to the expected note (or to no file — R-06), the
+		// same convention as the move flows. A mismatch refuses the whole
+		// write — `vault.process` aborts, nothing is written — so the delete
+		// aborts before a single note is trashed: no wrong-line removal, no
+		// half-delete. The error surfaces through the menu's
+		// 'USM: deletion failed' log and the render stays intact.
+		await removeBoardLinks(this.app, boardFile, removals);
+		// Trash the notes — root first, then per deletion-walk level: stories
+		// before hierarchy children (collectChildren pushes stories first),
+		// so the recorded order follows the walk, not the board line order.
+		// A note already gone externally is skipped (R-06): its link was
+		// already removed above and nothing throws.
+		for (const path of trashPaths) {
+			const file = this.app.vault.getAbstractFileByPath(path) as TFile | null;
+			if (file !== null) {
+				await deleteNote(this.app, file);
+			}
+		}
+		// Keep-contents: clear the parent relation on each direct child —
+		// the slot is named after the parent's kind (FR-040).
+		if (outcome === 'keep-contents' && target.kind !== 'story') {
+			for (const child of children) {
+				const file = this.app.vault.getAbstractFileByPath(
+					child.path,
+				) as TFile | null;
+				if (file !== null) {
+					await clearRelationSlot(this.app, file, target.kind);
+				}
+			}
+		}
+		this.renderAfterWrite(boardFile);
+	}
+
+	/** All story entries from the cached grid model (all occurrences). */
+	private cachedStories(): StoryEntry[] {
+		const stories: StoryEntry[] = [];
+		if (this.model !== null) {
+			for (const bucket of this.model.cells.values()) {
+				stories.push(...bucket);
+			}
+		}
+		return stories;
+	}
+
+	/**
+	 * Direct children of `target` from the cached parse (T022): stories
+	 * whose `<parent-kind>:` slot resolves to `path`, plus the hierarchy
+	 * notes whose `parentPath` is `path` (task→epic, activity→task).
+	 * Identity is the resolved note path (T021a); broken entries (no path)
+	 * are never children.
+	 */
+	private collectChildren(
+		kind: BoardObjectKind,
+		path: string,
+	): DeletionChild[] {
+		const children: DeletionChild[] = [];
+		if (kind === 'story') {
+			return children;
+		}
+		for (const story of this.cachedStories()) {
+			if (
+				story.targetPath !== null &&
+				story.attributes[kind]?.linkPath === path
+			) {
+				children.push({
+					path: story.targetPath,
+					kind: 'story',
+					bodyLineIndex: story.bodyLineIndex,
+				});
+			}
+		}
+		// Only task and activity have hierarchy children (epic→task,
+		// task→activity); epic and release children are always stories.
+		const childKind: BoardObjectKind | null =
+			kind === 'task' ? 'epic' : kind === 'activity' ? 'task' : null;
+		if (childKind !== null) {
+			for (const entry of this.hierarchy) {
+				if (entry.kind === childKind && entry.parentPath === path) {
+					children.push({
+						path: entry.targetPath,
+						kind: entry.kind,
+						bodyLineIndex: entry.bodyLineIndex,
+					});
+				}
+			}
+		}
+		return children;
+	}
+
+	/**
+	 * Every descendant under "delete with contents" (T022, FR-039, R-06):
+	 * direct children plus, recursively, the children of each hierarchy
+	 * child (task→epics→stories, activity→tasks→…). Stories are leaves.
+	 * `seen` guards the recursion against duplicate links and cyclic
+	 * relations — a path is recursed into at most once, but every board
+	 * occurrence is still collected (its link must go too).
+	 */
+	private collectDescendants(
+		kind: BoardObjectKind,
+		path: string,
+		seen: Set<string>,
+	): DeletionChild[] {
+		const descendants: DeletionChild[] = [];
+		for (const child of this.collectChildren(kind, path)) {
+			descendants.push(child);
+			if (child.kind !== 'story' && !seen.has(child.path)) {
+				seen.add(child.path);
+				descendants.push(
+					...this.collectDescendants(child.kind, child.path, seen),
+				);
+			}
+		}
+		return descendants;
+	}
+
+	/**
+	 * The object's own board links (a wikilink may occur more than once) as
+	 * (line, expected target) pairs for the verified batch removal. Taken
+	 * from the cached parse so an externally deleted note (R-06) still
+	 * yields its line — a fresh parse would mark the link broken and lose
+	 * the path.
+	 */
+	private boardLinesOf(
+		kind: BoardObjectKind,
+		path: string,
+	): BoardLineRemoval[] {
+		const lines: BoardLineRemoval[] = [];
+		if (kind === 'story') {
+			for (const story of this.cachedStories()) {
+				if (story.targetPath === path) {
+					lines.push({ lineIndex: story.bodyLineIndex, targetPath: path });
+				}
+			}
+		} else {
+			for (const entry of this.hierarchy) {
+				if (entry.targetPath === path) {
+					lines.push({ lineIndex: entry.bodyLineIndex, targetPath: path });
+				}
+			}
+		}
+		return lines;
 	}
 
 	/**
