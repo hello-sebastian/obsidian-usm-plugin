@@ -40,14 +40,24 @@ const CONTENTS: Record<string, string> = {
 	].join('\n'),
 	'R1.md': '---\nusm-object: release\ntitle: R1\n---\n',
 	'R2.md': '---\nusm-object: release\ntitle: R2\n---\n',
-	// Hierarchy + a story so the board renders epic columns and release
-	// sections (an empty board only shows the add-release button).
+	// Hierarchy + a story so the board also renders epic columns and
+	// story cards (the release-only board below covers the Q9 case).
 	'Activity.md': '---\nusm-object: activity\ntitle: Activity\n---\n',
 	'Task.md': '---\nusm-object: task\ntitle: Task\nactivity: "[[Activity]]"\n---\n',
 	'Epic.md': '---\nusm-object: epic\ntitle: Epic\ntask: "[[Task]]"\n---\n',
 	'S1.md': ['---', 'epic: "[[Epic]]"', 'release: "[[R1]]"', '---', '# S1'].join(
 		'\n',
 	),
+};
+
+// A release-only board: release links, no hierarchy, no stories — the state
+// right after the first "+ Add release" on an empty board (quickstart Q9).
+const RELEASE_ONLY: Record<string, string> = {
+	[BOARD_PATH]: ['---', 'usm-board: true', '---', '- [[R1]]', '- [[R2]]'].join(
+		'\n',
+	),
+	'R1.md': '---\nusm-object: release\ntitle: R1\n---\n',
+	'R2.md': '---\nusm-object: release\ntitle: R2\n---\n',
 };
 
 const boardLines = (vault: ReturnType<typeof createBoardVault>): string[] =>
@@ -114,5 +124,38 @@ describe('FR-025 — release-addition placement', () => {
 		const last = lines.indexOf('- [[S1]]');
 		expect(last).toBeGreaterThanOrEqual(0);
 		expect(lines[last + 1]).toBe('- [[Untitled]]');
+	});
+
+	it('a release-only board renders one section per release, add button below the last row (Q9)', async () => {
+		const vault = createBoardVault(RELEASE_ONLY);
+		const view = await mountBoardView(vault);
+
+		// A board whose only links are releases has no epic columns; its
+		// release rows still render (one per release link) with the
+		// "+ Add release" button below the last one.
+		const releases = view.contentEl.querySelector('.usm-board-releases');
+		expect(releases?.querySelectorAll('section.usm-release')).toHaveLength(2);
+		expect(
+			releases?.lastElementChild?.classList.contains('usm-add-release-btn'),
+		).toBe(true);
+
+		// Adding a release appends its row; the button stays below it.
+		const button = view.contentEl.querySelector<HTMLElement>(
+			'.usm-add-release-btn',
+		);
+		button?.dispatchEvent(
+			new MouseEvent('click', { bubbles: true, cancelable: true }),
+		);
+		await settleBoardWrite();
+
+		expect(boardLines(vault)).toContain('- [[Untitled]]');
+		// render() rebuilds the container — re-query the live nodes.
+		const releasesAfter = view.contentEl.querySelector('.usm-board-releases');
+		expect(releasesAfter?.querySelectorAll('section.usm-release')).toHaveLength(
+			3,
+		);
+		expect(
+			releasesAfter?.lastElementChild?.classList.contains('usm-add-release-btn'),
+		).toBe(true);
 	});
 });

@@ -37,6 +37,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import {
+	clearRelationSlot,
 	createNote,
 	renameTitle,
 	deleteNote,
@@ -405,6 +406,66 @@ describe('T028 — the formatting module is the single owner (US11, E-01/E-07)',
 		expect(linkOrder(after)).toEqual([ALPHA, FIRST, BETA]);
 		expect(vault.trashed).toContain(`${SECOND}.md`);
 		expect(vault.app.vault.getAbstractFileByPath(`${SECOND}.md`)).toBeNull();
+	});
+
+	it('clearRelationSlot: a PL-synonym slot line is removed, everything else survives byte-for-byte (FR-012, FR-042)', async () => {
+		const vault = createBoardVault({
+			[BOARD]: ['---', 'usm-board: true', '---', '- [[Epic1]]', '- [[S1]]'].join('\n'),
+			'Epic1.md': '---\nusm-object: epic\ntitle: Epic 1\n---\n',
+			'S1.md': [
+				'---',
+				'epik: "[[Epic1]]"',
+				'release: "[[2.0]]"',
+				'---',
+				'# Notes',
+				'',
+				'Story body prose.',
+				'',
+			].join('\n'),
+		});
+
+		await clearRelationSlot(vault.app, vault.file('S1.md'), 'epic');
+
+		const after = vault.content('S1.md');
+		expect(after).not.toContain('epik:');
+		expect(after).toContain('release: "[[2.0]]"');
+		expect(after).toContain('# Notes');
+		expect(after).toContain('Story body prose.');
+	});
+
+	it('move (story drag): a PL-keyed story keeps its slot spelling when the chain changes (FR-012)', async () => {
+		const vault = createBoardVault({
+			[BOARD]: ['---', 'usm-board: true', '---', '- [[PL story]]'].join('\n'),
+			'PL story.md': [
+				'---',
+				'zadanie: "[[Stare zadanie]]"',
+				'aktywność: "[[Stara aktywność]]"',
+				'---',
+				'# PL story',
+				'',
+			].join('\n'),
+		});
+
+		const board = vault.file(BOARD);
+		const before = vault.content(BOARD);
+		const plan: StoryMovePlan = {
+			remaining: [],
+			insertAt: 0,
+			epicLink: null,
+			releaseLink: null,
+			taskLink: '[[Nowe zadanie]]',
+			activityLink: '[[Nowa aktywność]]',
+		};
+		await moveStoryInBoard(vault.app, board, storyEntry(before, 'PL story'), plan);
+
+		const after = vault.content('PL story.md');
+		// Synonym-aware gates (FR-012): `zadanie:`/`aktywność:` are
+		// recognized slots — the move rewrites their values and keeps the
+		// note's own key spelling. A canonical-only gate would leave the
+		// stale chain slots behind.
+		expect(after).toContain('zadanie: "[[Nowe zadanie]]"');
+		expect(after).toContain('aktywność: "[[Nowa aktywność]]"');
+		expect(after).toContain('# PL story');
 	});
 
 	it('duplicate: buildDuplicateContent + createNote + addLinkToBoard; free-form notes survive', async () => {

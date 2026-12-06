@@ -81,8 +81,12 @@ export interface DragStartOptions {
 	 * to highlight, or null. The returned slot is also passed to `onDragEnd`.
 	 */
 	onDragMove?: (info: DragMoveInfo) => SlotHighlight | null;
-	/** Called on drop with the final info (slot included). */
-	onDragEnd?: (info: DragMoveInfo) => void;
+	/**
+	 * Called on drop with the final info (slot included). Return a promise
+	 * when the drop consumes the gesture and performs an async write: the
+	 * source keeps its 30% dim (FR-007) until the promise settles.
+	 */
+	onDragEnd?: (info: DragMoveInfo) => void | Promise<void>;
 	/** Called on cancel (Escape / pointercancel). */
 	onDragCancel?: () => void;
 }
@@ -255,7 +259,7 @@ export function startDrag(options: DragStartOptions): DragSession {
 		}
 	};
 
-	const teardown = (): void => {
+	const teardown = (keepGhosted = false): void => {
 		phase = 'done';
 		clearTimeout(longPressTimer ?? undefined);
 		if (rafId !== null) {
@@ -285,7 +289,9 @@ export function startDrag(options: DragStartOptions): DragSession {
 			ghost.remove();
 			ghost = null;
 		}
-		sourceEl.classList.remove('usm-drag-source--ghosted');
+		if (!keepGhosted) {
+			sourceEl.classList.remove('usm-drag-source--ghosted');
+		}
 		document.body.classList.remove('usm-dragging');
 		rearm();
 	};
@@ -365,8 +371,21 @@ export function startDrag(options: DragStartOptions): DragSession {
 		const slot = options.onDragMove?.(info) ?? null;
 		drawHighlight(slot);
 		const finalInfo: DragMoveInfo = { x: lastX, y: lastY, mode, slot, sourceEl };
-		teardown();
-		options.onDragEnd?.(finalInfo);
+		const result = options.onDragEnd?.(finalInfo);
+		if (mode === 'move' && result instanceof Promise) {
+			// FR-007: the move is in flight — the source keeps its 30% dim
+			// until the write + re-render land. The re-render replaces the
+			// element (the deferred removal is then a no-op); on failure it
+			// restores the card. The phase guard keeps a deferred removal
+			// from stripping the class off a freshly started drag.
+			const release = (): void => {
+				if (phase !== 'active') {
+					sourceEl.classList.remove('usm-drag-source--ghosted');
+				}
+			};
+			result.then(release, release);
+		}
+		teardown(result instanceof Promise && mode === 'move');
 	}
 
 	function onPointerCancel(): void {

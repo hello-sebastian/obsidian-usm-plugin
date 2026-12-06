@@ -225,7 +225,10 @@ export class BoardView extends FileView {
 	 * file name). Falls back to the view label when no file is loaded.
 	 */
 	getDisplayText(): string {
-		return this.file !== null ? this.file.basename : t('view.board');
+		// `this.file` is undefined (not null) on a leaf restored from
+		// workspace state before the file resolves — a truthy check keeps
+		// tab-title rendering from crashing on such leaves.
+		return this.file ? this.file.basename : t('view.board');
 	}
 
 	/**
@@ -448,7 +451,7 @@ export class BoardView extends FileView {
 		targetCellKey: string,
 		boundary: number,
 		mode?: DragMode,
-	): void => {
+	): void | Promise<void> => {
 		if (mode === 'copy') {
 			if (entry.targetPath !== null) {
 				void this.handleDuplicate('story', entry.targetPath).catch(
@@ -459,7 +462,7 @@ export class BoardView extends FileView {
 			}
 			return;
 		}
-		this.handleStoryDrop(entry, sourceCellKey, targetCellKey, boundary);
+		return this.handleStoryDrop(entry, sourceCellKey, targetCellKey, boundary);
 	};
 
 	/**
@@ -475,14 +478,14 @@ export class BoardView extends FileView {
 		targetBoundary: number,
 		targetColumn: EpicColumnInfo,
 		mode?: DragMode,
-	): void => {
+	): void | Promise<void> => {
 		if (mode === 'copy') {
 			void this.handleDuplicate('epic', sourcePath).catch((err: unknown) => {
 				console.error('USM: duplication failed', err);
 			});
 			return;
 		}
-		this.handleEpicDrop(sourcePath, sourceBoundary, targetBoundary, targetColumn);
+		return this.handleEpicDrop(sourcePath, sourceBoundary, targetBoundary, targetColumn);
 	};
 
 	/**
@@ -498,14 +501,14 @@ export class BoardView extends FileView {
 		targetBoundary: number,
 		targetColumn: TaskInfo,
 		mode?: DragMode,
-	): void => {
+	): void | Promise<void> => {
 		if (mode === 'copy') {
 			void this.handleDuplicate('task', sourcePath).catch((err: unknown) => {
 				console.error('USM: duplication failed', err);
 			});
 			return;
 		}
-		this.handleTaskDrop(sourcePath, sourceBoundary, targetBoundary, targetColumn);
+		return this.handleTaskDrop(sourcePath, sourceBoundary, targetBoundary, targetColumn);
 	};
 
 	/**
@@ -521,7 +524,7 @@ export class BoardView extends FileView {
 		targetBoundary: number,
 		targetColumn: ActivityInfo,
 		mode?: DragMode,
-	): void => {
+	): void | Promise<void> => {
 		if (mode === 'copy') {
 			void this.handleDuplicate('activity', sourcePath).catch(
 				(err: unknown) => {
@@ -530,7 +533,7 @@ export class BoardView extends FileView {
 			);
 			return;
 		}
-		this.handleActivityDrop(sourcePath, sourceBoundary, targetBoundary, targetColumn);
+		return this.handleActivityDrop(sourcePath, sourceBoundary, targetBoundary, targetColumn);
 	};
 
 	/**
@@ -545,7 +548,7 @@ export class BoardView extends FileView {
 		sourceBoundary: number,
 		targetBoundary: number,
 		mode?: DragMode,
-	): void => {
+	): void | Promise<void> => {
 		if (mode === 'copy') {
 			void this.handleDuplicate('release', sourcePath).catch(
 				(err: unknown) => {
@@ -554,7 +557,7 @@ export class BoardView extends FileView {
 			);
 			return;
 		}
-		this.handleReleaseDrop(sourcePath, sourceBoundary, targetBoundary);
+		return this.handleReleaseDrop(sourcePath, sourceBoundary, targetBoundary);
 	};
 
 	/**
@@ -649,7 +652,7 @@ export class BoardView extends FileView {
 		sourceCellKey: string,
 		targetCellKey: string,
 		boundary: number,
-	): void {
+	): Promise<void> | undefined {
 		const model = this.model;
 		const file = this.file;
 		if (model === null || file === null) {
@@ -686,7 +689,7 @@ export class BoardView extends FileView {
 			insertAt,
 			...this.resolveStoryMoveSlots(targetCellKey),
 		};
-		void this.applyStoryMove(file, entry, plan).catch((err: unknown) => {
+		return this.applyStoryMove(file, entry, plan).catch((err: unknown) => {
 			console.error('USM: story move failed', err);
 		});
 	}
@@ -748,7 +751,7 @@ export class BoardView extends FileView {
 	): Promise<void> {
 		await moveStoryInBoard(this.app, file, entry, plan);
 		// Render once the cache catches up — see renderAfterWrite.
-		this.renderAfterWrite(file);
+		await this.renderAfterWrite(file);
 	}
 
 	/**
@@ -763,7 +766,7 @@ export class BoardView extends FileView {
 		sourceBoundary: number,
 		targetBoundary: number,
 		targetColumn: EpicColumnInfo,
-	): void {
+	): Promise<void> | undefined {
 		const model = this.model;
 		const file = this.file;
 		if (model === null || file === null) {
@@ -855,7 +858,7 @@ export class BoardView extends FileView {
 			newChildActivityLink: newActivityLink,
 			children,
 		};
-		void this.applyEpicMove(file, plan).catch((err: unknown) => {
+		return this.applyEpicMove(file, plan).catch((err: unknown) => {
 			console.error('USM: epic move failed', err);
 		});
 	}
@@ -863,7 +866,7 @@ export class BoardView extends FileView {
 	/** Write the moved epic via the board-file writer, then re-render. */
 	private async applyEpicMove(file: TFile, plan: EpicMovePlan): Promise<void> {
 		await moveEpicInBoard(this.app, file, plan);
-		this.renderAfterWrite(file);
+		await this.renderAfterWrite(file);
 	}
 
 	/**
@@ -878,7 +881,7 @@ export class BoardView extends FileView {
 		sourceBoundary: number,
 		targetBoundary: number,
 		targetColumn: TaskInfo,
-	): void {
+	): Promise<void> | undefined {
 		const model = this.model;
 		const file = this.file;
 		if (model === null || file === null) {
@@ -962,7 +965,7 @@ export class BoardView extends FileView {
 			newChildActivityLink: newActivityLink,
 			children,
 		};
-		void this.applyTaskMove(file, plan).catch((err: unknown) => {
+		return this.applyTaskMove(file, plan).catch((err: unknown) => {
 			console.error('USM: task move failed', err);
 		});
 	}
@@ -970,7 +973,7 @@ export class BoardView extends FileView {
 	/** Write the moved task via the board-file writer, then re-render. */
 	private async applyTaskMove(file: TFile, plan: TaskMovePlan): Promise<void> {
 		await moveTaskInBoard(this.app, file, plan);
-		this.renderAfterWrite(file);
+		await this.renderAfterWrite(file);
 	}
 
 	/**
@@ -983,7 +986,7 @@ export class BoardView extends FileView {
 		sourceBoundary: number,
 		targetBoundary: number,
 		targetColumn: ActivityInfo,
-	): void {
+	): Promise<void> | undefined {
 		const file = this.file;
 		if (file === null) {
 			return;
@@ -1018,7 +1021,7 @@ export class BoardView extends FileView {
 		const insertAt = Math.max(0, Math.min(globalPosition, allRemaining.length));
 
 		const plan: ActivityMovePlan = { source, insertAt };
-		void this.applyActivityMove(file, plan).catch((err: unknown) => {
+		return this.applyActivityMove(file, plan).catch((err: unknown) => {
 			console.error('USM: activity move failed', err);
 		});
 	}
@@ -1026,7 +1029,7 @@ export class BoardView extends FileView {
 	/** Write the moved activity via the board-file writer, then re-render. */
 	private async applyActivityMove(file: TFile, plan: ActivityMovePlan): Promise<void> {
 		await moveActivityInBoard(this.app, file, plan);
-		this.renderAfterWrite(file);
+		await this.renderAfterWrite(file);
 	}
 
 	/**
@@ -1038,7 +1041,7 @@ export class BoardView extends FileView {
 		sourcePath: string,
 		sourceBoundary: number,
 		targetBoundary: number,
-	): void {
+	): Promise<void> | undefined {
 		const file = this.file;
 		if (file === null) {
 			return;
@@ -1064,7 +1067,7 @@ export class BoardView extends FileView {
 		const insertAt = Math.max(0, Math.min(globalPosition, allRemaining.length));
 
 		const plan: ReleaseMovePlan = { source, insertAt };
-		void this.applyReleaseMove(file, plan).catch((err: unknown) => {
+		return this.applyReleaseMove(file, plan).catch((err: unknown) => {
 			console.error('USM: release move failed', err);
 		});
 	}
@@ -1072,7 +1075,7 @@ export class BoardView extends FileView {
 	/** Write the moved release via the board-file writer, then re-render. */
 	private async applyReleaseMove(file: TFile, plan: ReleaseMovePlan): Promise<void> {
 		await moveReleaseInBoard(this.app, file, plan);
-		this.renderAfterWrite(file);
+		await this.renderAfterWrite(file);
 	}
 
 	// --- Adding objects (T017–T019, US3) ---
@@ -1208,7 +1211,7 @@ export class BoardView extends FileView {
 		}
 		await addLinkToBoard(this.app, file, beforeLineIndex, `- [[${this.basenameOf(newFile.path)}]]`);
 
-		this.renderAfterWrite(file, () => this.startInlineEditForPath(newFile.path, 'story'));
+		await this.renderAfterWrite(file, () => this.startInlineEditForPath(newFile.path, 'story'));
 	}
 
 	/**
@@ -1306,7 +1309,7 @@ export class BoardView extends FileView {
 		}
 
 		await addLinkToBoard(this.app, file, insertion, `- [[${this.basenameOf(newFile.path)}]]`);
-		this.renderAfterWrite(file, () => this.startInlineEditForPath(newFile.path, level));
+		await this.renderAfterWrite(file, () => this.startInlineEditForPath(newFile.path, level));
 	}
 
 	/**
@@ -1417,7 +1420,7 @@ export class BoardView extends FileView {
 			}
 		}
 		await addLinkToBoard(this.app, file, insertion, `- [[${this.basenameOf(newFile.path)}]]`);
-		this.renderAfterWrite(file, () => this.startInlineEditForPath(newFile.path, 'release'));
+		await this.renderAfterWrite(file, () => this.startInlineEditForPath(newFile.path, 'release'));
 	}
 
 	/**
@@ -1596,7 +1599,7 @@ export class BoardView extends FileView {
 				}
 			}
 		}
-		this.renderAfterWrite(boardFile);
+		await this.renderAfterWrite(boardFile);
 	}
 
 	/**
@@ -1777,7 +1780,7 @@ export class BoardView extends FileView {
 			);
 			insertion += 1;
 		}
-		this.renderAfterWrite(boardFile);
+		await this.renderAfterWrite(boardFile);
 	}
 
 	/**
@@ -2042,52 +2045,60 @@ export class BoardView extends FileView {
 	 * fresh) ~15–40 ms after the write, so render on that event; the
 	 * bounded timeout is a safety net for a missed event. Every move
 	 * rewrites the board file, so its event is the one trigger.
+	 *
+	 * The returned promise resolves once the re-render has landed (or the
+	 * safety net fired) — the drag engine holds the source's 30% dim
+	 * (FR-007) until then. Fire-and-forget callers may ignore it.
 	 */
-	private renderAfterWrite(file: TFile, afterRender?: () => void): void {
-		const mc = this.app.metadataCache as unknown as {
-			on?: (name: string, cb: (file: TAbstractFile) => void) => unknown;
-			offref?: (ref: unknown) => void;
-		};
-		let done = false;
-		let ref: unknown = null;
-		let timer: number | null = null;
-		const cleanup = (): void => {
-			if (timer !== null) {
-				window.clearTimeout(timer);
-				timer = null;
-			}
-			if (ref !== null && typeof mc.offref === 'function') {
-				try {
-					mc.offref(ref);
-				} catch {
-					// Mock metadata caches may lack .offref — ignore.
+	private renderAfterWrite(file: TFile, afterRender?: () => void): Promise<void> {
+		return new Promise<void>((resolve) => {
+			const mc = this.app.metadataCache as unknown as {
+				on?: (name: string, cb: (file: TAbstractFile) => void) => unknown;
+				offref?: (ref: unknown) => void;
+			};
+			let done = false;
+			let ref: unknown = null;
+			let timer: number | null = null;
+			const cleanup = (): void => {
+				if (timer !== null) {
+					window.clearTimeout(timer);
+					timer = null;
 				}
-			}
-			ref = null;
-		};
-		const finish = (): void => {
-			if (done) {
-				return;
-			}
-			done = true;
-			cleanup();
-			// Skip the re-render when the view is closed or torn down.
-			if (this.mapContainerEl === null || this.file === null) {
-				return;
-			}
-			// The live-update debounce was scheduled by the same write event;
-			// cancel it so the re-render below (and any inline edit started by
-			// the caller) are not destroyed by a redundant second render.
-			this.refreshDebounced.cancel();
-			this.refreshMap();
-			afterRender?.();
-		};
-		ref = mc.on?.('changed', (file2) => {
-			if (file2 !== null && file2.path === file.path) {
-				finish();
-			}
-		}) ?? null;
-		timer = window.setTimeout(finish, 200);
+				if (ref !== null && typeof mc.offref === 'function') {
+					try {
+						mc.offref(ref);
+					} catch {
+						// Mock metadata caches may lack .offref — ignore.
+					}
+				}
+				ref = null;
+			};
+			const finish = (): void => {
+				if (done) {
+					return;
+				}
+				done = true;
+				cleanup();
+				// Skip the re-render when the view is closed or torn down.
+				if (this.mapContainerEl === null || this.file === null) {
+					resolve();
+					return;
+				}
+				// The live-update debounce was scheduled by the same write event;
+				// cancel it so the re-render below (and any inline edit started by
+				// the caller) are not destroyed by a redundant second render.
+				this.refreshDebounced.cancel();
+				this.refreshMap();
+				afterRender?.();
+				resolve();
+			};
+			ref = mc.on?.('changed', (file2) => {
+				if (file2 !== null && file2.path === file.path) {
+					finish();
+				}
+			}) ?? null;
+			timer = window.setTimeout(finish, 200);
+		});
 	}
 
 	/** The last built grid model (for the renderer / debug panel). */

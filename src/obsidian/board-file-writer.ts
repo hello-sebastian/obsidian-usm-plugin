@@ -15,7 +15,11 @@
  */
 import { App, TFile } from 'obsidian';
 import type { HierarchyNoteEntry, StoryEntry } from '../domain/types';
-import { getFrontmatterValue, parseWikilink } from './story-attributes';
+import {
+	canonicalRelationField,
+	getFrontmatterValue,
+	parseWikilink,
+} from './story-attributes';
 import { yamlScalar } from '../domain/templates';
 import {
 	insertLinkLine,
@@ -142,6 +146,25 @@ export async function deleteNote(app: App, file: TFile): Promise<void> {
 export type RelationSlot = 'activity' | 'task' | 'epic' | 'release';
 
 /**
+ * Line index of the first relation-slot line for `slot` — the key may
+ * carry any PL/EN synonym (`epik:` is `epic`, `row:` is `release`, …),
+ * matched case-insensitively (FR-012). Returns -1 when absent.
+ */
+function findSlotLine(lines: string[], slot: RelationSlot): number {
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i] ?? '';
+		const colon = line.indexOf(':');
+		if (colon === -1) {
+			continue;
+		}
+		if (canonicalRelationField(line.slice(0, colon)) === slot) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+/**
  * Clear one relation slot on a child note (T022 keep-contents): the slot
  * line is removed when present, a note without the slot is returned
  * unchanged. Only the slot line is touched — every other byte of the note
@@ -181,9 +204,10 @@ const DUPLICATE_RELATION_SLOTS: RelationSlot[] = [
  * `renameTitle` uses: `title` for hierarchy notes, `story` falling back
  * to `title` for stories) and every relation slot whose wikilink target
  * is a key of `remap` (old basename → the copy's file name) rewritten to
- * the copy. The body, extra frontmatter and slot positions survive
- * byte-for-byte. A note without a frontmatter block is returned
- * unchanged — its file name carries the title (parser cascade).
+ * the copy. Slot keys match PL/EN synonyms case-insensitively (FR-012)
+ * and keep their own spelling. The body, extra frontmatter and slot
+ * positions survive byte-for-byte. A note without a frontmatter block is
+ * returned unchanged — its file name carries the title (parser cascade).
  */
 export function buildDuplicateContent(
 	sourceContent: string,
@@ -212,7 +236,7 @@ export function buildDuplicateContent(
 		lines.splice(lines.length - 1, 0, titleLine);
 	}
 	for (const slot of DUPLICATE_RELATION_SLOTS) {
-		const idx = findKeyLine(lines, slot);
+		const idx = findSlotLine(lines, slot);
 		if (idx === -1) {
 			continue;
 		}
@@ -236,24 +260,28 @@ export function buildDuplicateContent(
 		const replacement = remap.get(link.target);
 		if (replacement !== undefined) {
 			const alias = link.alias.length > 0 ? `|${link.alias}` : '';
-			lines[idx] = `${slot}: ${yamlScalar(`[[${replacement}${alias}]]`)}`;
+			// The slot keeps the note's own key spelling (`epik:` stays
+			// `epik:`) — only the link target changes (FR-012).
+			lines[idx] = `${line.slice(0, colon).trim()}: ${yamlScalar(`[[${replacement}${alias}]]`)}`;
 		}
 	}
 	return serializeBoardFile({ frontmatter: lines, body: parts.body });
 }
 
 /**
- * Set or remove a frontmatter slot in-place (key matching is
- * case-insensitive). An absent slot is inserted before the closing fence
- * when `value` is non-null; a slot with a null value is removed.
+ * Set or remove a frontmatter relation slot in-place (key matching is
+ * case-insensitive and synonym-aware — `epik:` is `epic`, FR-012). An
+ * absent slot is inserted before the closing fence when `value` is
+ * non-null; a slot with a null value is removed. A found slot keeps its
+ * own key spelling.
  */
 function setFrontmatterSlot(
 	lines: string[],
-	key: string,
+	slot: RelationSlot,
 	value: string | null,
 ): string[] {
 	const next = [...lines];
-	const idx = findKeyLine(next, key);
+	const idx = findSlotLine(next, slot);
 	if (value === null) {
 		if (idx === -1) {
 			return next;
@@ -261,12 +289,14 @@ function setFrontmatterSlot(
 		next.splice(idx, 1);
 		return next;
 	}
-	const replacement = `${key}: ${yamlScalar(value)}`;
 	if (idx !== -1) {
-		next[idx] = replacement;
+		const line = next[idx] ?? '';
+		const colon = line.indexOf(':');
+		const rawKey = colon === -1 ? slot : line.slice(0, colon).trim();
+		next[idx] = `${rawKey}: ${yamlScalar(value)}`;
 		return next;
 	}
-	next.splice(next.length - 1, 0, replacement);
+	next.splice(next.length - 1, 0, `${slot}: ${yamlScalar(value)}`);
 	return next;
 }
 
@@ -302,8 +332,10 @@ function rewriteStoryFrontmatter(content: string, plan: StoryMovePlan): string {
 		return serializeBoardFile({ frontmatter: lines, body: parts.body });
 	}
 	const original = parts.frontmatter;
-	const hasTask = findKeyLine(original, 'task') !== -1;
-	const hasActivity = findKeyLine(original, 'activity') !== -1;
+	// Synonym-aware gates (FR-012): a PL-keyed note carries the slot under
+	// its own spelling — a canonical-only lookup would leave it stale.
+	const hasTask = findSlotLine(original, 'task') !== -1;
+	const hasActivity = findSlotLine(original, 'activity') !== -1;
 	let lines = [...original];
 	lines = setFrontmatterSlot(lines, 'epic', plan.epicLink);
 	lines = setFrontmatterSlot(lines, 'release', plan.releaseLink);
@@ -584,8 +616,9 @@ function rewriteChildStoryFrontmatter(
 		return content;
 	}
 	const original = parts.frontmatter;
-	const hasTask = findKeyLine(original, 'task') !== -1;
-	const hasActivity = findKeyLine(original, 'activity') !== -1;
+	// Synonym-aware gates (FR-012) — see rewriteStoryFrontmatter.
+	const hasTask = findSlotLine(original, 'task') !== -1;
+	const hasActivity = findSlotLine(original, 'activity') !== -1;
 	if (!hasTask && !hasActivity) {
 		return content;
 	}

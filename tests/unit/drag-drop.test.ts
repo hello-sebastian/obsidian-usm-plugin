@@ -149,6 +149,80 @@ describe('drag & drop engine (T008)', () => {
 		expect(document.body.classList.contains('usm-dragging')).toBe(false);
 	});
 
+	it('holds the source dim until a consuming onDragEnd promise settles (FR-007)', async () => {
+		const source = makeSource();
+		let settle: () => void = () => {};
+		const onDragEnd = vi.fn(() => {
+			return new Promise<void>((resolve) => {
+				settle = resolve;
+			});
+		});
+		startDrag({ sourceEl: source, onDragEnd });
+
+		source.dispatchEvent(pointerEvent('pointerdown', { clientX: 100, clientY: 100 }));
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 150, clientY: 100 }));
+		document.dispatchEvent(pointerEvent('pointerup', { clientX: 150, clientY: 100 }));
+
+		expect(onDragEnd).toHaveBeenCalledTimes(1);
+		// The move is in flight: the ghost visuals are gone, but the source
+		// keeps its 30% dim until the write + re-render land.
+		expect(document.body.querySelector('.usm-drag-ghost')).toBeNull();
+		expect(source.classList.contains('usm-drag-source--ghosted')).toBe(true);
+
+		settle();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(source.classList.contains('usm-drag-source--ghosted')).toBe(false);
+	});
+
+	it('restores the source dim when a consuming onDragEnd promise rejects', async () => {
+		const source = makeSource();
+		const onDragEnd = vi.fn(() => Promise.reject(new Error('write failed')));
+		startDrag({ sourceEl: source, onDragEnd });
+
+		source.dispatchEvent(pointerEvent('pointerdown', { clientX: 100, clientY: 100 }));
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 150, clientY: 100 }));
+		document.dispatchEvent(pointerEvent('pointerup', { clientX: 150, clientY: 100 }));
+
+		await new Promise((r) => setTimeout(r, 0));
+		expect(source.classList.contains('usm-drag-source--ghosted')).toBe(false);
+	});
+
+	it('never strips the dim off a freshly started drag while a prior promise is pending', async () => {
+		const source = makeSource();
+		let settleFirst: () => void = () => {};
+		let calls = 0;
+		const onDragEnd = vi.fn(() => {
+			calls += 1;
+			if (calls === 1) {
+				return new Promise<void>((resolve) => {
+					settleFirst = resolve;
+				});
+			}
+			return undefined;
+		});
+		startDrag({ sourceEl: source, onDragEnd });
+
+		// First drag ends with an in-flight move.
+		source.dispatchEvent(pointerEvent('pointerdown', { clientX: 100, clientY: 100 }));
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 150, clientY: 100 }));
+		document.dispatchEvent(pointerEvent('pointerup', { clientX: 150, clientY: 100 }));
+		expect(source.classList.contains('usm-drag-source--ghosted')).toBe(true);
+
+		// The user grabs the same card again before the first move lands.
+		source.dispatchEvent(pointerEvent('pointerdown', { clientX: 100, clientY: 100 }));
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 150, clientY: 100 }));
+		expect(source.classList.contains('usm-drag-source--ghosted')).toBe(true);
+
+		// The first promise settles mid-drag: the fresh drag keeps its dim.
+		settleFirst();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(source.classList.contains('usm-drag-source--ghosted')).toBe(true);
+
+		// The second drag ends synchronously: the dim is removed.
+		document.dispatchEvent(pointerEvent('pointerup', { clientX: 150, clientY: 100 }));
+		expect(source.classList.contains('usm-drag-source--ghosted')).toBe(false);
+	});
+
 	it('Escape cancels mid-drag (ghost removed, onDragCancel fires)', () => {
 		const source = makeSource();
 		const onDragCancel = vi.fn();

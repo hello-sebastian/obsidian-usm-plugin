@@ -75,6 +75,14 @@ const EPIC_FIXTURE: Record<string, string> = {
 	'Unrelated.md': '---\ntags: keep\n---\nDo not touch this note.\n',
 };
 
+/** The FR-012 scenario: relation keys written in PL — a copy's slots must
+ *  remap and keep their spelling (FR-047). */
+const PL_FIXTURE: Record<string, string> = {
+	[BOARD_PATH]: ['---', 'usm-board: true', '---', '- [[Epic1]]', '- [[S1]]'].join('\n'),
+	'Epic1.md': '---\nusm-object: epic\ntitle: Epic 1\n---\n',
+	'S1.md': ['---', 'epik: "[[Epic1]]"', '---', '# S1'].join('\n'),
+};
+
 /** An epic without any children — the no-dialog direct-copy path (FR-048). */
 const EMPTY_EPIC_FIXTURE: Record<string, string> = {
 	[BOARD_PATH]: [
@@ -335,6 +343,26 @@ describe('T024 — duplication flow (US7)', () => {
 		expect(vault.content('S2.md')).toBe(EPIC_FIXTURE['S2.md']);
 		expect(vault.content('Unrelated.md')).toBe(EPIC_FIXTURE['Unrelated.md']);
 		expect(vault.trashed).toEqual([]);
+		expect(errSpy).not.toHaveBeenCalled();
+	});
+
+	it('duplicates an epic with contents — PL-synonym slot keys remap and keep their spelling (FR-047, FR-012)', async () => {
+		const vault = createBoardVault(PL_FIXTURE);
+		const view = await mountBoardView(vault);
+		const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+		const items = openObjectMenu(view, EPIC_HEADER);
+		clickMenu(items, t('menu.duplicate'));
+		await chooseDuplicateOutcome('with-contents');
+
+		// `epik:` is a PL synonym of `epic` (FR-012): the copy's slot must
+		// point at the epic copy while keeping the note's key spelling.
+		expect(vault.content('Epic 2.md')).toContain('title: "Epic 2"');
+		expect(vault.content('S2.md')).toContain('epik: "[[Epic 2]]"');
+		// The story copy gets a fresh title slot inserted (S1 had none).
+		expect(vault.content('S2.md')).toContain('story: "S2"');
+		expect(boardTargets(vault)).toEqual(['Epic1', 'Epic 2', 'S2', 'S1']);
+		expect(vault.content('S1.md')).toBe(PL_FIXTURE['S1.md']);
 		expect(errSpy).not.toHaveBeenCalled();
 	});
 

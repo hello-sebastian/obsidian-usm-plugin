@@ -336,6 +336,34 @@ describe('defect 1 — board view must not claim non-board files', () => {
 	});
 });
 
+describe('T029 — getDisplayText tolerates an unresolved file', () => {
+	it('falls back to the view label when `file` is undefined (restored leaf)', () => {
+		const minimalApp = {
+			metadataCache: { on: () => ({}) },
+			vault: { on: () => ({}) },
+		} as unknown as App;
+		const view = new BoardView({ app: minimalApp } as never, () => false);
+		// A leaf restored from workspace state reaches getDisplayText
+		// before `file` resolves — the real FileView field is then
+		// `undefined` (not `null`), which used to crash tab titles.
+		(view as unknown as { file: undefined }).file = undefined;
+		expect(view.getDisplayText()).toBe('USM board');
+	});
+
+	it('shows the file name once a file is loaded', () => {
+		const minimalApp = {
+			metadataCache: { on: () => ({}) },
+			vault: { on: () => ({}) },
+		} as unknown as App;
+		const view = new BoardView({ app: minimalApp } as never, () => false);
+		(view as unknown as { file: TFile }).file = {
+			path: 'Board.md',
+			basename: 'Board',
+		} as TFile;
+		expect(view.getDisplayText()).toBe('Board');
+	});
+});
+
 describe('defect 2b — view-switch button only on board notes', () => {
 	it('does not add the button to a non-board Markdown view', async () => {
 		const { app, setLeaves } = createMockApp();

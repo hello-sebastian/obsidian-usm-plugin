@@ -260,5 +260,5 @@ export async function connect(port) {
 		}
 	}
 
-	return { evaluate, screenshot, setViewport, clearViewport, close, target };
+	return { evaluate, screenshot, setViewport, clearViewport, close, target, send };
 }

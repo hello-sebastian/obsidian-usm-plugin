@@ -79,7 +79,9 @@ export type StoryDropCallback = (
 	targetCellKey: string,
 	boundary: number,
 	mode?: DragMode,
-) => void;
+	// Returns a promise when the move is in flight — the drag engine keeps
+	// the source dimmed (FR-007) until it settles.
+) => void | Promise<void>;
 
 /**
  * One flattened leaf column of the grid: an epic under a task under an
@@ -116,7 +118,8 @@ export type EpicDropCallback = (
 	targetBoundary: number,
 	targetColumn: EpicColumnInfo,
 	mode?: DragMode,
-) => void;
+	// Returns a promise when the move is in flight (FR-007 dim hold).
+) => void | Promise<void>;
 
 /**
  * One flattened task header cell of the grid: a task under an activity.
@@ -146,7 +149,8 @@ export type TaskDropCallback = (
 	targetBoundary: number,
 	targetColumn: TaskInfo,
 	mode?: DragMode,
-) => void;
+	// Returns a promise when the move is in flight (FR-007 dim hold).
+) => void | Promise<void>;
 
 /**
  * One flattened activity header cell of the grid.
@@ -174,7 +178,8 @@ export type ActivityDropCallback = (
 	targetBoundary: number,
 	targetColumn: ActivityInfo,
 	mode?: DragMode,
-) => void;
+	// Returns a promise when the move is in flight (FR-007 dim hold).
+) => void | Promise<void>;
 
 /**
  * Slot reported for a release drag (T016): a horizontal accent line
@@ -193,7 +198,8 @@ export type ReleaseDropCallback = (
 	sourceBoundary: number,
 	targetBoundary: number,
 	mode?: DragMode,
-) => void;
+	// Returns a promise when the move is in flight (FR-007 dim hold).
+) => void | Promise<void>;
 
 /**
  * Target info passed to the story-add callback (T017). The keys are the
@@ -300,7 +306,7 @@ export class BoardRenderer {
 		}
 		const slot = computeStorySlot(this.containerEl, info.x, info.y);
 		if (slot !== null) {
-			this.onStoryDrop?.(op.entry, op.sourceCellKey, slot.cellKey, slot.boundary, info.mode);
+			return this.onStoryDrop?.(op.entry, op.sourceCellKey, slot.cellKey, slot.boundary, info.mode);
 		}
 	};
 
@@ -323,7 +329,7 @@ export class BoardRenderer {
 		}
 		const slot = computeEpicSlot(this.containerEl, info.x, info.y, this.renderedColumns);
 		if (slot !== null) {
-			this.onEpicDrop?.(op.targetPath, op.sourceBoundary, slot.boundary, slot.targetColumn, info.mode);
+			return this.onEpicDrop?.(op.targetPath, op.sourceBoundary, slot.boundary, slot.targetColumn, info.mode);
 		}
 	};
 
@@ -358,7 +364,7 @@ export class BoardRenderer {
 		}
 		const slot = computeTaskSlot(this.containerEl, info.x, info.y, this.renderedTasks);
 		if (slot !== null) {
-			this.onTaskDrop?.(op.targetPath, op.sourceBoundary, slot.boundary, {
+			return this.onTaskDrop?.(op.targetPath, op.sourceBoundary, slot.boundary, {
 				activityKey: slot.targetActivityKey,
 				taskKey: slot.targetTaskKey,
 			}, info.mode);
@@ -396,7 +402,7 @@ export class BoardRenderer {
 		}
 		const slot = computeActivitySlot(this.containerEl, info.x, info.y, this.renderedActivities);
 		if (slot !== null) {
-			this.onActivityDrop?.(op.targetPath, op.sourceBoundary, slot.boundary, {
+			return this.onActivityDrop?.(op.targetPath, op.sourceBoundary, slot.boundary, {
 				activityKey: slot.targetActivityKey,
 			}, info.mode);
 		}
@@ -430,7 +436,7 @@ export class BoardRenderer {
 		}
 		const slot = computeReleaseSlot(this.containerEl, info.x, info.y);
 		if (slot !== null) {
-			this.onReleaseDrop?.(op.sourcePath, op.sourceBoundary, slot.boundary, info.mode);
+			return this.onReleaseDrop?.(op.sourcePath, op.sourceBoundary, slot.boundary, info.mode);
 		}
 	};
 
@@ -539,13 +545,12 @@ export class BoardRenderer {
 		// board carrying only empty hierarchy groups (FR-068).
 		if (model.activities.length > 0) {
 			this.renderHeaderBlock(board, model, gridCols);
-			this.renderReleaseSections(board, model, epicColumns, gridCols);
-		} else {
-			// Empty board: no columns — still render the release section list +
-			// the "+ Add release" button so the first release can be added (T019).
-			const releases = board.createDiv({ cls: 'usm-board-releases' });
-			this.renderReleaseAddButton(releases);
 		}
+		// The release sections render without epic columns too: a board
+		// carrying only release links shows its rows with the add button
+		// below the last one (Q9); a truly empty board renders just the
+		// button (T019).
+		this.renderReleaseSections(board, model, epicColumns, gridCols);
 	}
 
 	/**
@@ -626,9 +631,9 @@ export class BoardRenderer {
 	 * The UNASSIGNED release row is rendered FIRST (R-22); the remaining
 	 * rows keep their `GridModel` order (FR-006). Each section has a
 	 * horizontal header and a grid of Epic leaf columns; a release row
-	 * with no stories renders an empty grid without an error (defensive
-	 * guarantee — the current domain model derives release rows from
-	 * stories, so this is reachable only via a synthetic model).
+	 * with no stories renders an empty grid without an error — reachable
+	 * on a real board carrying release links but no stories yet (e.g.
+	 * right after the first "+ Add release", Q9).
 	 */
 	private renderReleaseSections(
 		board: HTMLElement,
