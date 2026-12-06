@@ -92,6 +92,13 @@ function buildCache(content: string): Record<string, unknown> {
 	return cache;
 }
 
+/** A workspace leaf stub recording the file opened in it (T025). */
+interface SplitLeaf {
+	type: string;
+	file: TFile | null;
+	openFile: (file: TFile) => Promise<void>;
+}
+
 /** A functional vault mock: reads, atomic process writes, note creation. */
 export interface BoardVaultMock {
 	app: App;
@@ -99,6 +106,11 @@ export interface BoardVaultMock {
 	content: (path: string) => string;
 	/** Paths passed to `fileManager.trashFile`, in call order (T022). */
 	trashed: string[];
+	/**
+	 * Files open in the split view's right pane(s), in leaf order
+	 * (T025 wiring assertions, FR-049–FR-050).
+	 */
+	splitOpenedFiles: () => string[];
 	/**
 	 * Drop a file from the vault outside any flow — simulates a note
 	 * deleted externally while the view still shows it (FR-041/R-06).
@@ -129,6 +141,27 @@ export function createBoardVault(
 	const on = (name: string, cb: (file: TFile) => void) => {
 		listeners.push({ name, cb });
 		return { name, cb };
+	};
+	// Split-view workspace stubs (T025, FR-049): the board leaf exists so
+	// src/ui/split-view.ts can split a Markdown right pane beside it; the
+	// created leaves record the file opened in them.
+	const splitLeaves: SplitLeaf[] = [];
+	const boardLeaf: SplitLeaf = {
+		type: 'usm-board-view',
+		file: null,
+		openFile: async () => {},
+	};
+	splitLeaves.push(boardLeaf);
+	const createMarkdownLeaf = (): SplitLeaf => {
+		const leaf: SplitLeaf = {
+			type: 'markdown',
+			file: null,
+			openFile: async (file: TFile) => {
+				leaf.file = file;
+			},
+		};
+		splitLeaves.push(leaf);
+		return leaf;
 	};
 	const app = {
 		metadataCache: {
@@ -171,11 +204,21 @@ export function createBoardVault(
 				refresh();
 			},
 		},
-		workspace: { openLinkText: () => {} },
+		workspace: {
+			openLinkText: () => {},
+			getLeavesOfType: (type: string) =>
+				splitLeaves.filter((leaf) => leaf.type === type),
+			createLeafBySplit: () => createMarkdownLeaf(),
+			getLeaf: () => createMarkdownLeaf(),
+		},
 	} as unknown as App;
 	return {
 		app,
 		trashed,
+		splitOpenedFiles: (): string[] =>
+			splitLeaves
+				.filter((leaf) => leaf.type === 'markdown' && leaf.file !== null)
+				.map((leaf) => leaf.file?.path ?? ''),
 		remove: (path: string): void => {
 			store.delete(path);
 			refresh();

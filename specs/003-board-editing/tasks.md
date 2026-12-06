@@ -160,7 +160,7 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 
 **Independent Test**: Click a story card; verify the view splits horizontally with the board on the left and the story's md file on the right; click an epic; verify the epic's file opens as a new tab on the right pane when the split is already active.
 
-- [ ] T025 [US8] Wire the side-by-side split-view — click-to-edit and context-menu Edit call src/ui/split-view.ts from src/ui/story-card.ts / src/ui/board-renderer.ts / src/obsidian/board-view.ts: reuse the existing right leaf (tab) when the split is active, otherwise `workspace.getLeaf('split','vertical')` + `leaf.openFile(file)`; the board leaf stays in place (research R-01, [R-01](#r-01)). Note: the Edit action is the same split-view action as the US4 menu path — T009 (split-view module) and T020 (menu Edit) are the single implementations of this behavior; do not duplicate it here
+- [X] T025 [US8] Wire the side-by-side split-view — click-to-edit and context-menu Edit call src/ui/split-view.ts from src/ui/story-card.ts / src/ui/board-renderer.ts / src/obsidian/board-view.ts: reuse the existing right leaf (tab) when the split is active, otherwise `workspace.getLeaf('split','vertical')` + `leaf.openFile(file)`; the board leaf stays in place (research R-01, [R-01](#r-01)). Note: the Edit action is the same split-view action as the US4 menu path — T009 (split-view module) and T020 (menu Edit) are the single implementations of this behavior; do not duplicate it here
 
 **Checkpoint**: User Stories 1–8 are all functional and independently testable
 

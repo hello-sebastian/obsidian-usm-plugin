@@ -393,13 +393,15 @@ export class BoardView extends FileView {
 			evt.preventDefault();
 		});
 
-		// Wikilink attribute headers open their linked note (FR-007). The
-		// source path is the board file so relative link targets resolve.
+		// Objects and wikilink-attribute headers open their linked note
+		// (FR-007) in the split view's right pane (FR-049, T025) — the
+		// same action as the context-menu Edit, so the split view keeps a
+		// single implementation (research R-01).
 		const openLink = (linkPath: string): void => {
 			if (this.file === null) {
 				return;
 			}
-			void this.app.workspace.openLinkText(linkPath, this.file.path);
+			this.handleObjectEdit(linkPath);
 		};
 		// Measure the render duration for the debug panel (T022, FR-020).
 		const renderStart = performance.now();
@@ -579,7 +581,7 @@ export class BoardView extends FileView {
 		titleEl: HTMLElement,
 	): void => {
 		const actions = buildObjectMenu(target.kind, target, {
-			edit: (menuTarget) => this.handleMenuEdit(menuTarget.path),
+			edit: (menuTarget) => this.handleObjectEdit(menuTarget.path),
 			addRelease: (menuTarget) => {
 				void this.handleAddRelease(menuTarget.path).catch((err: unknown) => {
 					console.error('USM: release addition failed', err);
@@ -1358,11 +1360,12 @@ export class BoardView extends FileView {
 	}
 
 	/**
-	 * Context-menu Edit (T020, US4 / US8): open the object's note in the
-	 * split view's right pane (research R-01). A missing file (broken
-	 * link deleted externally) is a no-op — rendering stays crash-free.
+	 * Edit action (FR-049, T020 context menu + T025 click-to-open): open
+	 * the object's note in the split view's right pane (research R-01). A
+	 * missing file (broken link deleted externally) is a no-op —
+	 * rendering stays crash-free.
 	 */
-	private handleMenuEdit(path: string): void {
+	private handleObjectEdit(path: string): void {
 		const file = this.app.vault.getAbstractFileByPath(path) as TFile | null;
 		if (file === null) {
 			return;
