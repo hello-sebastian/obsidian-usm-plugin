@@ -196,7 +196,7 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 
 **Independent Test**: Add objects, reorder with drag & drop, delete objects — in each case the board file reflects the final structure and the free-form user notes above/below the link list are byte-for-byte preserved; a visual error is self-healing by re-rendering from the board file.
 
-- [ ] T028 [US11] Verify the formatting module is the single owner — every board-file mutation (add, move, rename, delete, duplicate) routes through src/obsidian/board-file-writer.ts and src/domain/board-file.ts; confirm user notes outside the link list are preserved byte-for-byte across those operations; confirm the map self-heals by re-rendering from the board file (contracts/board-file-format.md, [E-01](#e-01), [E-07](#e-07))
+- [x] T028 [US11] Verify the formatting module is the single owner — every board-file mutation (add, move, rename, delete, duplicate) routes through src/obsidian/board-file-writer.ts and src/domain/board-file.ts; confirm user notes outside the link list are preserved byte-for-byte across those operations; confirm the map self-heals by re-rendering from the board file (contracts/board-file-format.md, [E-01](#e-01), [E-07](#e-07))
 
 **Checkpoint**: User Stories 1–11 are all functional and independently testable
 
