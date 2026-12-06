@@ -1,0 +1,88 @@
+/* Synthetic catalog styles fixture — NOT the real styles.css.
+   Mix of hex literals, var(--...) references, shorthand and longhand
+   declarations, plus one deliberately unparsable rule inside an @media
+   block to exercise the "unparsed rule listed, never dropped" path. */
+
+:root {
+	--text-normal: #111111;
+	--text-muted: #555555;
+	--background-secondary: #f5f5f5;
+	--radius-m: 6px;
+	--gap-s: 8px;
+	--gap-xs: 2px;
+}
+
+.usm-story-card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gap-xs);
+	padding: 12px;
+	border: 1px solid #dddddd;
+	border-radius: var(--radius-m);
+	background-color: var(--background-secondary);
+	cursor: pointer;
+}
+
+.usm-story-card-chips {
+	display: inline-block;
+	padding: 2px var(--gap-xs);
+	border-radius: var(--radius-m);
+	background-color: var(--background-secondary);
+	color: var(--text-muted);
+	font-size: 12px;
+}
+
+.usm-header-inner {
+	display: flex;
+	align-items: center;
+	gap: var(--gap-s);
+	padding: 16px;
+	color: var(--text-normal);
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.usm-epic-column {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 12px;
+	min-width: 240px;
+}
+
+.usm-release-header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px;
+	border-bottom: 1px solid #cccccc;
+	color: #111111;
+}
+
+.usm-release {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 12px;
+	padding: 12px;
+	background-color: #fafafa;
+}
+
+.usm-add-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 6px 12px;
+	border: 1px solid #bbbbbb;
+	border-radius: 4px;
+	background-color: #ffffff;
+	color: #111111;
+	font-size: 13px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+@media (min-width: 800px) {
+	.usm-story-card--landscape :usm-unparseable (:hover) {
+		display: flex;
+	}
+}

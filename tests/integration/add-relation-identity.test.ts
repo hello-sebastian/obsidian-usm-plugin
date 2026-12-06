@@ -166,7 +166,11 @@ describe('T021a — add-flow relation identity (add hierarchy)', () => {
 			'.usm-header-label[data-usm-path="E1.md"]',
 		);
 		expect(label).not.toBeNull();
-		const addBtn = label?.parentElement?.querySelector<HTMLElement>(
+		// The add button is a sibling of the header pill (Figma "Top
+		// instance header": cell > inner > label, button after the
+		// inner), so it is a descendant of the epic cell — query from
+		// the cell, not from the label's direct parent.
+		const addBtn = label?.closest('.usm-header-cell--epic')?.querySelector<HTMLElement>(
 			'button.usm-add-btn',
 		);
 		expect(addBtn).not.toBeNull();

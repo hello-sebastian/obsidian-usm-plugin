@@ -681,7 +681,7 @@ export class BoardRenderer {
 						this.renderCard(cards, entry, key);
 					}
 				}
-				// "+ Add story" button aligned to the bottom of the column (T017).
+				// "+ Add story" button rendered full-width directly below the cards (T017).
 				if (this.onAddStory !== undefined) {
 					const addBtn = column.createEl('button', { cls: 'usm-add-story-btn' });
 					addBtn.createSpan({ cls: 'usm-add-icon' });
@@ -764,6 +764,7 @@ export class BoardRenderer {
 		section: HTMLElement,
 		release: LabelledNote,
 		releaseIndex: number = -1,
+		collapsed: boolean = false,
 	): void {
 		const header = section.createDiv({ cls: 'usm-release-header' });
 		// "Unassigned" release section (FR-011): mark the header itself so
@@ -777,11 +778,13 @@ export class BoardRenderer {
 		// structurally present but inert — no click handler, no
 		// aria-expanded, aria-hidden + tabindex=-1 so it is skipped by
 		// assistive tech and keyboard navigation. Collapse/expand is a
-		// future feature; the button is its structural home.
+		// future feature; the button is its structural home. The Figma
+		// design carries both states (chevron-down = expanded, chevron-right
+		// = collapsed); `collapsed` selects the chevron, expanded by default.
 		const toggle = header.createEl('button', { cls: 'usm-release-toggle' });
 		toggle.setAttribute('aria-hidden', 'true');
 		toggle.setAttribute('tabindex', '-1');
-		setIcon(toggle, 'chevron-down');
+		setIcon(toggle, collapsed ? 'chevron-right' : 'chevron-down');
 		const title = header.createDiv({ cls: 'usm-release-title' });
 		this.renderHeaderContent(title, 'release', release);
 		if (releaseIndex >= 0) {
@@ -872,6 +875,16 @@ export class BoardRenderer {
 	): void {
 		// The entry key IS the note path (UNASSIGNED → inert, no link).
 		const linkPath = entry.key === UNASSIGNED ? undefined : entry.key;
+		// Hierarchy cells (Activity / Task / Epic) wrap their label in the
+		// bordered inner element (Figma "Top instance header"): the cell is
+		// a transparent flex row that spans the columns, the inner is the
+		// visible pill, and the add button renders as a sibling AFTER the
+		// inner (after the pill) so the header shrinks to make room for it.
+		// The release level renders the label directly in the title element.
+		const hierarchy = level !== 'release';
+		const content = hierarchy
+			? headerEl.createDiv({ cls: 'usm-header-inner' })
+			: headerEl;
 		// "Unassigned" section header (FR-011): mark it so the stylesheet
 		// can render a dedicated, visually distinct section (dashed border,
 		// muted text). UNASSIGNED headers are always inert. The release
@@ -879,12 +892,12 @@ export class BoardRenderer {
 		// renderReleaseHeader) so the title does not inherit a full-box
 		// dashed border.
 		if (entry.label === UNASSIGNED && level !== 'release') {
-			headerEl.addClass('usm-header-unassigned');
+			content.addClass('usm-header-unassigned');
 		}
 		// The label is wrapped in a span so the parent can be a flex
 		// container (vertical centering) while the span carries the
 		// ellipsis clipping.
-		const labelSpan = headerEl.createSpan({ cls: 'usm-header-label' });
+		const labelSpan = content.createSpan({ cls: 'usm-header-label' });
 		labelSpan.setText(this.displayLabel(entry.label));
 		if (linkPath === undefined) {
 			// Plain-text value → inert visual label.

@@ -1,0 +1,25 @@
+{
+	"version": "1",
+	"updatedAt": "2026-11-28T21:05:12Z",
+	"components": [
+		{
+			"id": "button",
+			"name": "Button",
+			"figmaNodeId": null,
+			"codePaths": ["src/ui/story-card.ts", "styles.css"],
+			"variants": [
+				{
+					"kind": "state",
+					"axis": "State",
+					"values": ["Default", "Hover"],
+					"figmaAxisIds": [],
+					"codeRepresentation": "CSS class suffix"
+				}
+			],
+			"variantCoverage": "partial",
+			"syncStatus": "unmapped",
+			"lastSyncedAt": null,
+			"notes": "future component (SC-003); not yet in Figma"
+		}
+	]
+}

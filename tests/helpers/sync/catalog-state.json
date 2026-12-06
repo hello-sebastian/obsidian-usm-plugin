@@ -1,0 +1,44 @@
+{
+	"version": "1",
+	"lastSyncRunId": "run-20260101T000000-fixture",
+	"lastSyncAt": "2026-01-01T00:00:00.000Z",
+	"manifestHash": "sha256:943af813362d6ec9941ce732ba7a8a6ff276d72ca6b27ff42bb3289f0a0df522",
+	"components": {
+		"story": {
+			"status": "in-sync",
+			"lastSyncedAt": "2026-01-01T00:00:00.000Z"
+		},
+		"chips": {
+			"status": "in-sync",
+			"lastSyncedAt": "2026-01-01T00:00:00.000Z"
+		},
+		"top-instance": {
+			"status": "in-sync",
+			"lastSyncedAt": "2026-01-01T00:00:00.000Z"
+		},
+		"task-column": {
+			"status": "in-sync",
+			"lastSyncedAt": "2026-01-01T00:00:00.000Z"
+		},
+		"icon-frame": {
+			"status": "in-sync",
+			"lastSyncedAt": "2026-01-01T00:00:00.000Z"
+		},
+		"release-header": {
+			"status": "in-sync",
+			"lastSyncedAt": "2026-01-01T00:00:00.000Z"
+		},
+		"release": {
+			"status": "in-sync",
+			"lastSyncedAt": "2026-01-01T00:00:00.000Z"
+		},
+		"add-button": {
+			"status": "in-sync",
+			"lastSyncedAt": "2026-01-01T00:00:00.000Z"
+		},
+		"button": {
+			"status": "unknown",
+			"lastSyncedAt": null
+		}
+	}
+}

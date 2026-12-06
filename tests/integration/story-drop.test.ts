@@ -205,8 +205,7 @@ describe('story drop (T012, US1)', () => {
 
 		// The debounced refresh rebuilds the container — the scroll offsets
 		// must survive the rebuild.
-		// eslint-disable-next-line @typescript-eslint/no-explicit-any
-		(view as any).refreshMap();
+		(view as unknown as { refreshMap: () => void }).refreshMap();
 
 		const next = (view as any).mapContainerEl as HTMLElement;
 		expect(next.scrollTop).toBe(42);

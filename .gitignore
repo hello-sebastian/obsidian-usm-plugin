@@ -36,3 +36,6 @@ data.json
 
 # Exclude macOS Finder (System Explorer) View States
 .DS_Store
+
+# Sync-layer temp files (figma metadata + intent, C2) — never committed
+.cache/

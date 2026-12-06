@@ -1,0 +1,125 @@
+{
+	"fileKey": "AAAAAAAAAAAAAAAAAAAAAA",
+	"nodeId": "200:101",
+	"components": [
+		{
+			"nodeId": "200:101",
+			"name": "Story",
+			"kind": "COMPONENT",
+			"nested": false,
+			"parameters": [
+				{
+					"name": "State",
+					"value": "default",
+					"mode": "default",
+					"provenance": "figma"
+				},
+				{
+					"name": "color",
+					"value": "var(--text-normal)",
+					"token": "--text-normal",
+					"resolvedValue": "#111111",
+					"provenance": "figma"
+				}
+			],
+			"screenshot": {
+				"src": "screenshots/story.png",
+				"capturedAt": "2026-01-01T00:00:00Z",
+				"scale": 1,
+				"size": "240x120",
+				"variant": "default",
+				"mode": "light",
+				"hiddenLayers": []
+			},
+			"devModeUrl": "https://www.figma.com/design/AAAAAAAAAAAAAAAAAAAAAA/Story?node-id=200-101"
+		},
+		{
+			"nodeId": "200:102",
+			"name": "Chips",
+			"kind": "COMPONENT",
+			"nested": false,
+			"parameters": [
+				{
+					"name": "State",
+					"value": "default",
+					"mode": "default",
+					"provenance": "figma"
+				},
+				{
+					"name": "color",
+					"value": "var(--text-muted)",
+					"token": "--text-muted",
+					"resolvedValue": "#555555",
+					"provenance": "figma"
+				}
+			],
+			"screenshot": {
+				"src": "screenshots/chips.png",
+				"capturedAt": "2026-01-01T00:00:00Z",
+				"scale": 1,
+				"size": "120x32",
+				"variant": "default",
+				"mode": "light",
+				"hiddenLayers": [
+					"extraLayer"
+				]
+			},
+			"devModeUrl": "https://www.figma.com/design/AAAAAAAAAAAAAAAAAAAAAA/Chips?node-id=200-102"
+		},
+		{
+			"nodeId": "200:105",
+			"name": "Icon frame",
+			"kind": "COMPONENT",
+			"nested": true,
+			"parameters": [
+				{
+					"name": "Icon",
+					"value": "Diary",
+					"mode": "default",
+					"provenance": "figma"
+				},
+				{
+					"name": "Size",
+					"value": "Regular",
+					"mode": "default",
+					"provenance": "figma"
+				},
+				{
+					"name": "Fill",
+					"value": "True",
+					"mode": "default",
+					"provenance": "figma"
+				},
+				{
+					"name": "Active",
+					"value": "False",
+					"mode": "default",
+					"provenance": "figma"
+				},
+				{
+					"name": "color",
+					"value": "var(--text-muted)",
+					"token": "--text-muted",
+					"resolvedValue": "#555555",
+					"provenance": "figma"
+				}
+			],
+			"screenshot": {
+				"src": "screenshots/icon-frame.png",
+				"capturedAt": "2026-01-01T00:00:00Z",
+				"scale": 1,
+				"size": "64x64",
+				"variant": "Diary/Regular",
+				"mode": "dark",
+				"hiddenLayers": []
+			},
+			"devModeUrl": "https://www.figma.com/design/AAAAAAAAAAAAAAAAAAAAAA/Icon%20frame?node-id=200-105"
+		},
+		{
+			"nodeId": "200:111",
+			"name": "Button",
+			"kind": "COMPONENT",
+			"nested": false
+		}
+	]
+}
