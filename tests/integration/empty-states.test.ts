@@ -176,12 +176,15 @@ describe('T026 — empty states (US9, FR-055–FR-058)', () => {
 
 		expect(vault.content('Untitled.md')).toContain('usm-object: activity');
 		expect(boardLines(vault)).toContain('- [[Untitled]]');
-		// The activity renders no cell until an epic exists (the model
-		// derives columns from epics) — the inline edit no-ops, exactly
-		// as the T018 sibling add does; the ladder advances to task.
+		// FR-068: the new activity renders immediately as an empty header
+		// group (no epic needed), and the add flow opens inline rename on
+		// its label — the old "cell does not exist yet" no-op is gone.
+		expect(
+			view.contentEl.querySelector('.usm-header-cell--activity'),
+		).not.toBeNull();
 		expect(
 			view.contentEl.querySelector('.usm-inline-edit'),
-		).toBeNull();
+		).not.toBeNull();
 		expect(levelButtons(view)[0]?.textContent).toContain('Add task');
 	});
 

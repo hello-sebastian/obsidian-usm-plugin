@@ -42,7 +42,7 @@ Markdown file referenced by a wikilink in the board body.
 | Flag | Frontmatter: `usm-object: activity`. |
 | Relations | None (top-level). |
 | Title cascade | `title` → first alias → file name. |
-| Position | Linked in the board body. Column order is determined by the body order of **epic** notes (see E-06); activity notes order the header block — the Activity/Task/Epic nesting is derived by consecutive-grouping the epics along their epic→task→activity chains, preserving the 001 section-based layout semantics. |
+| Position | Linked in the board body. Column order is determined by the body order of **epic** notes (see E-06); activity notes order the header block — the Activity/Task/Epic nesting is derived by consecutive-grouping the epics along their epic→task→activity chains, preserving the 001 section-based layout semantics. An activity note without epic descendants materializes as an empty header group after the epic-derived groups (FR-068). |
 
 ## E-05: Task note (new)
 
@@ -51,7 +51,7 @@ Markdown file referenced by a wikilink in the board body.
 | Flag | Frontmatter: `usm-object: task`. |
 | Relations | `activity: [[Activity]]` (parent). |
 | Title cascade | `title` → first alias → file name. |
-| Position | Linked in the board body (its epic children are linked after it in body order). |
+| Position | Linked in the board body (its epic children are linked after it in body order). A task note without epic descendants materializes as an empty task nested under its parent activity's group (FR-068). |
 
 ## E-06: Epic note (new)
 

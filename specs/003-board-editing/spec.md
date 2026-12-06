@@ -333,6 +333,10 @@ One module owns all formatting and ordering of the board file's content: it arra
 
 - **FR-067**: 001-era boards (story links only, plain-text hierarchy attributes) are OUT OF SCOPE: no migration is performed and they are not supported. The board file format is rewritten to the interleaved hierarchy+story link list (FR-062); legacy files require rebuilding.
 
+**Hierarchy rendering (FR-068)**
+
+- **FR-068**: An activity or task note without epic descendants MUST render as an empty header group — an empty activity as its own placeholder column, an empty task nested under its parent activity's group — so the note stays visible right after it is added and after its last epic leaves. Empty groups follow the epic-derived groups and precede the trailing Unassigned group; a task whose parent activity does not resolve has no board position.
+
 ### Key Entities
 
 - **Board note (existing)**: the source of truth; body = a single, interleaved, display-order list of links — hierarchy notes (releases, activities, tasks, epics) and story links interleaved together in one flat list, in the order the board renders. The order is the user's visual order on the board. Frontmatter holds board-level settings (`usm-board`, `usm-view`, plus new board-level settings); the 001-era `usm-release-order` attribute is removed (clean break).

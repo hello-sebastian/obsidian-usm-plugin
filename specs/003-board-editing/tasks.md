@@ -206,8 +206,19 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 
 **Purpose**: Improvements that affect multiple user stories
 
-- [ ] T029 Run the quickstart.md validation scenarios (Q1–Q11) against the committed `test-vault/` — desktop first; mobile confirmation for the split view (Q8) and Q11 noted for the E2E environment (quickstart.md)
+- [ ] T029 Run the quickstart.md validation scenarios (Q1–Q11, plus Q12 per the quickstart expected outcome) against the committed `test-vault/` — desktop first; mobile confirmation for the split view (Q8) and Q11 noted for the E2E environment (quickstart.md). Skill: `usm-e2e` (environment preparation + manual-assist protocol sections). Modes: automatable (Q1, Q2, Q5–Q9, Q12), live interaction (Q3, Q4, Q10, Q11). Checklist: update `specs/003-board-editing/checklists/manual-validation.md`, scenarios M1–M12 (status + evidence + one-line observation each).
 - [ ] T030 Final verification — `npm run build`, `npm test`, `npm run lint` green; main.js/manifest.json/styles.css present at the plugin root; README.md updated for the new editing interactions
+
+---
+
+## Phase 15: Refine — empty hierarchy group rendering (Priority: P3)
+
+**Purpose**: Approved `/speckit.refine` fix — an activity/task note with zero epics had no rendering position (columns were derived from epics only), violating US2/FR-023 ("each new object appears"). FR-068 materializes empty groups.
+
+- [x] T031 [US2] Materialize empty activity/task groups in `buildGridModel` ([FR-068](spec.md), [E-04](data-model.md), [E-05](data-model.md)) — activities/tasks covered by healthy epic chains never need an empty group; uncovered activity notes are appended as empty groups after the epic-derived groups and before Unassigned; empty tasks nest under their resolved parent activity; tasks with an unresolved parent are omitted (broken-chain rule) — unit tests in `tests/unit/board-model.test.ts`
+- [x] T032 [US2] Renderer geometry for empty groups ([FR-068](spec.md)) — `totalTracks`/`gridCols` count placeholder tracks (one per empty cell), the header block renders whenever `model.activities.length > 0`, `renderHeaderBlock` spans tile the template exactly; `flattenEpicColumns` and the release sections are unchanged — integration tests in `tests/integration/section-layout.test.ts` + updated `empty-states.test.ts` expectations
+
+**Checkpoint**: An activity or task added through any flow renders immediately as an empty header group; removing its last epic keeps it visible; the board file and drag/drop wiring are unaffected
 
 ---
 
@@ -222,6 +233,7 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
   - US5, US6, US7, US8 (P2), US9 (P3): after Phase 2; US9 depends on US3's addition flows (T017–T019); US4 depends on US5/US6/US7 for its Rename/Duplicate/Delete menu actions (T021/T022/T024)
   - US11 (P3): after US1 + US3 + US6 + US7 (all write paths) — verifies the single-owner pipeline end-to-end
 - **Polish (Phase 14)**: Depends on all desired user stories being complete
+- **Refine (Phase 15)**: Independent of Phase 14 — the empty-group rendering fix (FR-068) is offline-complete and commits separately
 
 ### User Story Dependencies
 
@@ -317,8 +329,8 @@ With multiple developers:
 - [E-01](#e-01) Board note: interleaved body list (display order) + user notes preserved byte-for-byte + usm-object flag validation — used by T002, T006, T022, T028
 - [E-02](#e-02) Story note: relations are wikilinks (epic/task/release required for placement; activity derived) + title cascade — used by T003, T005, T017, T021, T024
 - [E-03](#e-03) Release note: flag + no relations + body order = row order — used by T003, T004, T016, T019
-- [E-04](#e-04) Activity note: flag + no relations; order the header nesting (columns derive from epic notes) — used by T003, T004, T015
-- [E-05](#e-05) Task note: flag + `activity` parent relation + body order (epics linked after it) — used by T003, T004, T018
+- [E-04](#e-04) Activity note: flag + no relations; order the header nesting (columns derive from epic notes; childless activities materialize as empty groups, FR-068) — used by T003, T004, T015, T031
+- [E-05](#e-05) Task note: flag + `activity` parent relation + body order (epics linked after it; childless tasks nest under their parent activity as empty groups, FR-068) — used by T003, T004, T018, T031
 - [E-06](#e-06) Epic note: flag + `task` parent relation; body order determines column order — used by T003, T004, T018, T013
 - [E-07](#e-07) Board link list: kind ('story'|'release'|'activity'|'task'|'epic'), targetPath, displayText, isBroken, index — used by T002, T004, T005, T012, T017, T028
 - [E-08](#e-08) Inline edit state — used by T007, T021

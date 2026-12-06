@@ -409,3 +409,92 @@ describe('buildGridModel — level presence (T026, FR-055–FR-057)', () => {
 		expect(model.levels).toEqual({ activity: false, task: false, epic: false });
 	});
 });
+
+describe('buildGridModel — empty hierarchy groups (FR-068)', () => {
+	it('materializes an activity without epics as an empty group after the epic-derived groups and before Unassigned', () => {
+		const tree = [
+			...fixtureTree(),
+			makeHierarchy('activity', 'Empty Act', pathFor('Empty Act')),
+		];
+		// A broken story forces the trailing Unassigned group.
+		const stories = [story('S1', { broken: true })];
+		const model = buildGridModel(stories, tree);
+		expect(model.activities.map((a) => a.activity.label)).toEqual([
+			'Onboarding',
+			'Empty Act',
+			UNASSIGNED,
+		]);
+		expect(model.activities[1]?.tasks).toEqual([]);
+	});
+
+	it('nests an empty task under its rendered parent activity', () => {
+		const tree = [
+			...fixtureTree(),
+			makeHierarchy('task', 'Empty Task', pathFor('Empty Task'), pathFor('Onboarding')),
+		];
+		const model = buildGridModel([], tree);
+		expect(model.activities[0]?.tasks.map((t) => t.task.label)).toEqual([
+			'Sign up',
+			'Billing',
+			'Empty Task',
+		]);
+		expect(model.activities[0]?.tasks[2]?.epics).toEqual([]);
+	});
+
+	it('nests an empty task under an empty activity', () => {
+		const tree = [
+			makeHierarchy('activity', 'Empty Act', pathFor('Empty Act')),
+			makeHierarchy('task', 'Empty Task', pathFor('Empty Task'), pathFor('Empty Act')),
+		];
+		const model = buildGridModel([], tree);
+		expect(model.activities).toHaveLength(1);
+		expect(model.activities[0]?.activity.label).toBe('Empty Act');
+		expect(model.activities[0]?.tasks.map((t) => t.task.label)).toEqual(['Empty Task']);
+		expect(model.activities[0]?.tasks[0]?.epics).toEqual([]);
+	});
+
+	it('skips an empty task whose parent activity does not resolve', () => {
+		const tree = [
+			makeHierarchy('task', 'Orphan Task', pathFor('Orphan Task'), pathFor('MissingActivity')),
+		];
+		const model = buildGridModel([], tree);
+		expect(model.activities).toHaveLength(0);
+	});
+
+	it('materializes empty activities in body order', () => {
+		const tree = [
+			makeHierarchy('activity', 'Second', pathFor('Second')),
+			makeHierarchy('activity', 'First', pathFor('First')),
+		];
+		const model = buildGridModel([], tree);
+		expect(model.activities.map((a) => a.activity.label)).toEqual(['Second', 'First']);
+	});
+
+	it('leaves a fully covered board unchanged', () => {
+		const model = buildGridModel([], fixtureTree());
+		expect(model.activities.map((a) => a.activity.label)).toEqual(['Onboarding']);
+		expect(model.activities[0]?.tasks.map((t) => t.task.label)).toEqual([
+			'Sign up',
+			'Billing',
+		]);
+	});
+
+	it('skips an empty task whose parent resolves to a non-activity note', () => {
+		const tree = [
+			...fixtureTree(),
+			// The parent link points at an EPIC, not an activity: the task
+			// has no valid parent group and stays off the board (FR-068).
+			makeHierarchy(
+				'task',
+				'Bad Parent Task',
+				pathFor('Bad Parent Task'),
+				pathFor('Onboarding flow'),
+			),
+		];
+		const model = buildGridModel([], tree);
+		const taskLabels = model.activities.flatMap((a) =>
+			a.tasks.map((t) => t.task.label),
+		);
+		expect(taskLabels).not.toContain('Bad Parent Task');
+	});
+});

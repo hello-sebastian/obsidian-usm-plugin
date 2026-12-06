@@ -518,9 +518,26 @@ export class BoardRenderer {
 		// align across the header and all sections by construction. The
 		// fixed column width (--usm-col-w) is defined in styles.css so a
 		// mobile media query can shrink it for small screens without
-		// changing this geometry logic.
-		if (epicColumns.length > 0) {
-			const gridCols = `repeat(${epicColumns.length}, var(--usm-col-w))`;
+		// changing this geometry logic. One track per epic column plus one
+		// placeholder track per empty hierarchy group (FR-068): a task
+		// without epics spans one track, an activity without tasks one.
+		let totalTracks = 0;
+		for (const activity of model.activities) {
+			if (activity.tasks.length === 0) {
+				totalTracks += 1;
+				continue;
+			}
+			for (const task of activity.tasks) {
+				totalTracks += task.epics.length > 0 ? task.epics.length : 1;
+			}
+		}
+		const gridCols =
+			totalTracks > 0
+				? `repeat(${totalTracks}, var(--usm-col-w))`
+				: 'var(--usm-col-w)';
+		// The header block renders whenever any group exists — including a
+		// board carrying only empty hierarchy groups (FR-068).
+		if (model.activities.length > 0) {
 			this.renderHeaderBlock(board, model, gridCols);
 			this.renderReleaseSections(board, model, epicColumns, gridCols);
 		} else {
@@ -551,10 +568,17 @@ export class BoardRenderer {
 		});
 		let activityIndex = 0;
 		for (const activity of model.activities) {
-			const span = activity.tasks.reduce(
-				(sum, task) => sum + task.epics.length,
-				0,
-			);
+			// An empty activity (no tasks) or empty task (no epics) still
+			// occupies one placeholder track so its cell stays visible
+			// (FR-068); the span tiles the shared gridCols template exactly.
+			const span =
+				activity.tasks.length === 0
+					? 1
+					: activity.tasks.reduce(
+							(sum, task) =>
+								sum + (task.epics.length > 0 ? task.epics.length : 1),
+							0,
+						);
 			const cell = activityRow.createDiv({
 				cls: 'usm-header-cell--activity',
 			});
@@ -564,14 +588,15 @@ export class BoardRenderer {
 			activityIndex += 1;
 		}
 
-		// Row 2: Task cells span their Epic children's columns.
+		// Row 2: Task cells span their Epic children's columns (one
+		// placeholder track when a task has no epics — FR-068).
 		const taskRow = header.createDiv({ cls: 'usm-header-row--task' });
 		let taskIndex = 0;
 		for (const activity of model.activities) {
 			for (const task of activity.tasks) {
 				const cell = taskRow.createDiv({ cls: 'usm-header-cell--task' });
 				cell.setCssProps({
-					'--usm-col': `span ${task.epics.length}`,
+					'--usm-col': `span ${task.epics.length > 0 ? task.epics.length : 1}`,
 					'--usm-row': '2',
 				});
 				this.renderHeaderContent(cell, 'task', task.task);
@@ -697,8 +722,9 @@ export class BoardRenderer {
 	 * (activity → task → epic) implements US9's build-from-empty flow: a
 	 * level's button appears once the levels above it carry notes. The
 	 * trigger is note presence per level, not per parent: a childless
-	 * activity/task has no cell in the grid model (columns are derived
-	 * from epics), so a per-parent position does not exist. The release
+	 * activity/task renders as an empty header group (FR-068), but the
+	 * ladder stays board-level — it marks the first empty level, not a
+	 * per-parent position. The release
 	 * level keeps its own always-rendered button (T019, FR-058).
 	 */
 	private renderEmptyStateButton(

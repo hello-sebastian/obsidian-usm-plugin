@@ -384,3 +384,184 @@ describe('T021a — duplicate-title epic columns render separate card sets', () 
 		expect(cardTitles[1]).toEqual(['S2']);
 	});
 });
+
+/**
+ * FR-068 — empty hierarchy groups (refine 003): an activity/task note
+ * without epic descendants materializes as an empty group. Geometry
+ * guarantees asserted here (jsdom, structural — pixel layout is the
+ * manual quickstart's job):
+ *
+ * - the header block renders whenever any group exists, including a board
+ *   carrying only empty groups (the old `epicColumns.length > 0` gate);
+ * - an empty task spans one placeholder track, an empty activity one
+ *   (its own or the sum over its empty tasks);
+ * - the shared `--usm-grid-cols` template counts the placeholder tracks,
+ *   so header spans tile it exactly;
+ * - empty header cells carry the "+" add button and are draggable — the
+ *   existing per-cell wiring applies to them unchanged.
+ */
+describe('FR-068 — empty hierarchy group geometry', () => {
+	/** Synthetic model with one empty activity group (no tasks, no epics). */
+	function emptyActivityModel(): GridModel {
+		return {
+			activities: [
+				{ activity: { label: 'Empty', key: 'empty-a' }, tasks: [] },
+			],
+			releases: [],
+			cells: new Map(),
+			unassigned: {
+				activity: false,
+				task: false,
+				epic: false,
+				release: false,
+			},
+			levels: { activity: true, task: false, epic: false },
+		};
+	}
+
+	it('renders the header for a board carrying only an empty group', () => {
+		const container = renderModel(emptyActivityModel());
+		const header = container.querySelector<HTMLElement>('.usm-board-header');
+		expect(header).not.toBeNull();
+		// The empty activity cell spans one placeholder track.
+		const cell = container.querySelector<HTMLElement>(
+			'.usm-header-cell--activity',
+		);
+		expect(cell?.style.getPropertyValue('--usm-col')).toBe('span 1');
+		// The shared template counts the placeholder track.
+		expect(header?.style.getPropertyValue('--usm-grid-cols')).toBe(
+			'repeat(1, var(--usm-col-w))',
+		);
+		// No epic row cells: the placeholder has no epic beneath it.
+		expect(
+			container.querySelectorAll('.usm-header-cell--epic'),
+		).toHaveLength(0);
+	});
+
+	it('spans an empty task under an empty activity with one placeholder track', () => {
+		const model: GridModel = {
+			...emptyActivityModel(),
+			activities: [
+				{
+					activity: { label: 'Empty', key: 'empty-a' },
+					tasks: [
+						{ task: { label: 'Empty T', key: 'empty-t' }, epics: [] },
+					],
+				},
+			],
+			levels: { activity: true, task: true, epic: false },
+		};
+		const container = renderModel(model);
+		const activityCell = container.querySelector<HTMLElement>(
+			'.usm-header-cell--activity',
+		);
+		const taskCell = container.querySelector<HTMLElement>(
+			'.usm-header-cell--task',
+		);
+		expect(activityCell?.style.getPropertyValue('--usm-col')).toBe('span 1');
+		expect(taskCell?.style.getPropertyValue('--usm-col')).toBe('span 1');
+		expect(
+			container
+				.querySelector<HTMLElement>('.usm-board-header')
+				?.style.getPropertyValue('--usm-grid-cols'),
+		).toBe('repeat(1, var(--usm-col-w))');
+	});
+
+	it('tiles the template across epic-derived and empty groups', () => {
+		const model: GridModel = {
+			activities: [
+				{
+					activity: { label: 'A', key: 'a' },
+					tasks: [
+						{
+							task: { label: 'T', key: 't' },
+							epics: [{ label: 'E', key: 'e' }],
+						},
+					],
+				},
+				{ activity: { label: 'Empty', key: 'empty-a' }, tasks: [] },
+			],
+			releases: [],
+			cells: new Map(),
+			unassigned: {
+				activity: false,
+				task: false,
+				epic: false,
+				release: false,
+			},
+			levels: { activity: true, task: true, epic: true },
+		};
+		const container = renderModel(model);
+		const header = container.querySelector<HTMLElement>('.usm-board-header');
+		expect(header?.style.getPropertyValue('--usm-grid-cols')).toBe(
+			'repeat(2, var(--usm-col-w))',
+		);
+		const spans = Array.from(
+			container.querySelectorAll('.usm-header-cell--activity'),
+		).map((cell) => (cell as HTMLElement).style.getPropertyValue('--usm-col'));
+		expect(spans).toEqual(['span 1', 'span 1']);
+	});
+
+	it('spans an activity mixing an epic-bearing task and an empty task', () => {
+		const model: GridModel = {
+			activities: [
+				{
+					activity: { label: 'A', key: 'a' },
+					tasks: [
+						{ task: { label: 'T', key: 't' }, epics: [{ label: 'E', key: 'e' }] },
+						{ task: { label: 'Empty T', key: 'et' }, epics: [] },
+					],
+				},
+			],
+			releases: [],
+			cells: new Map(),
+			unassigned: {
+				activity: false,
+				task: false,
+				epic: false,
+				release: false,
+			},
+			levels: { activity: true, task: true, epic: true },
+		};
+		const container = renderModel(model);
+		const activityCell = container.querySelector<HTMLElement>(
+			'.usm-header-cell--activity',
+		);
+		// 1 track for the epic + 1 placeholder track for the empty task.
+		expect(activityCell?.style.getPropertyValue('--usm-col')).toBe('span 2');
+		expect(
+			container
+				.querySelector<HTMLElement>('.usm-board-header')
+				?.style.getPropertyValue('--usm-grid-cols'),
+		).toBe('repeat(2, var(--usm-col-w))');
+	});
+
+	it('gives empty header cells the add button and drag wiring', () => {
+		const container = document.createElement('div');
+		container.className = 'usm-board-map';
+		const added: Array<[string, string | null]> = [];
+		new BoardRenderer(
+			container,
+			undefined, // openLink
+			undefined, // onStoryDrop
+			undefined, // onEpicDrop
+			() => {}, // onTaskDrop
+			() => {}, // onActivityDrop
+			undefined, // onReleaseDrop
+			undefined, // onAddStory
+			(level, sourcePath) => {
+				added.push([level, sourcePath]);
+			},
+		).render(emptyActivityModel());
+
+		const activityCell = container.querySelector('.usm-header-cell--activity');
+		expect(activityCell).not.toBeNull();
+		expect(activityCell?.querySelector('button.usm-add-btn')).not.toBeNull();
+		expect(activityCell?.classList.contains('usm-draggable')).toBe(true);
+		// The "+" click reports the empty activity's own path as source.
+		activityCell
+			?.querySelector('button.usm-add-btn')
+			?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+		expect(added).toEqual([['activity', 'empty-a']]);
+	});
+});

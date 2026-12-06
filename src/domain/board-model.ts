@@ -4,6 +4,9 @@
  *
  * Columns are the **epic notes** in body order (Activity→Task→Epic derived
  * from each epic's chain via epic→task→activity consecutive grouping).
+ * Activity/task notes without epic descendants materialize as empty header
+ * groups (FR-068) so every hierarchy note stays visible after its last
+ * child leaves and right after it is added.
  * Rows are the **release notes** in body order, with the Unassigned row
  * first when any story lacks a release. Stories render in the cell of
  * their epic chain + release row; stories with no/broken hierarchy render
@@ -80,6 +83,8 @@ export function buildGridModel(
 	const seen = new Set<string>();
 	const epicNotes: HierarchyNoteEntry[] = [];
 	const releaseNotes: HierarchyNoteEntry[] = [];
+	const activityNotes: HierarchyNoteEntry[] = [];
+	const taskNotes: HierarchyNoteEntry[] = [];
 	// Level presence for the empty-state buttons (T026, FR-055–FR-057):
 	// one resolved note per level is enough; releases are not a level.
 	const levels = { activity: false, task: false, epic: false };
@@ -95,8 +100,10 @@ export function buildGridModel(
 			releaseNotes.push(note);
 		} else if (note.kind === 'activity') {
 			levels.activity = true;
+			activityNotes.push(note);
 		} else if (note.kind === 'task') {
 			levels.task = true;
+			taskNotes.push(note);
 		}
 	}
 
@@ -131,6 +138,11 @@ export function buildGridModel(
 	// own column — it joins the trailing Unassigned epic column.
 	const activities: ColumnGroup[] = [];
 	const unassignedEpicLabels: LabelledNote[] = [];
+	// Activity/task paths covered by at least one healthy epic chain: those
+	// notes render through a real column and never need an empty group
+	// (FR-068).
+	const coveredActivities = new Set<string>();
+	const coveredTasks = new Set<string>();
 	let currentActivityKey: string | null = null;
 	let currentTaskKey: string | null = null;
 
@@ -148,6 +160,8 @@ export function buildGridModel(
 
 		const activityKey = keyOf(chain.activity);
 		const taskKey = keyOf(chain.task);
+		coveredActivities.add(activityKey);
+		coveredTasks.add(taskKey);
 
 		const lastActivity = activities[activities.length - 1];
 		const lastTask = lastActivity?.tasks[lastActivity.tasks.length - 1];
@@ -178,6 +192,43 @@ export function buildGridModel(
 		}
 		currentActivityKey = activityKey;
 		currentTaskKey = taskKey;
+	}
+
+	// --- Empty hierarchy groups (FR-068) ---
+	// An activity/task note without epic descendants has no epic chain and
+	// therefore no column of its own: materialize it as an empty group so it
+	// stays visible right after it is added and after its last epic leaves.
+	// Empty groups follow the epic-derived groups and precede the trailing
+	// Unassigned group (pushed after the cells below). An empty task nests
+	// under its parent activity's group (epic-derived or freshly added); a
+	// task whose parent does not resolve has no position on the board — the
+	// broken-chain rule applies.
+	const groupByActivityPath = new Map<string, ColumnGroup>();
+	for (const group of activities) {
+		groupByActivityPath.set(group.activity.key, group);
+	}
+	for (const note of activityNotes) {
+		if (coveredActivities.has(note.targetPath)) {
+			continue;
+		}
+		const group: ColumnGroup = { activity: entryOf(note), tasks: [] };
+		activities.push(group);
+		groupByActivityPath.set(note.targetPath, group);
+	}
+	for (const note of taskNotes) {
+		if (coveredTasks.has(note.targetPath)) {
+			continue;
+		}
+		const parent =
+			note.parentPath !== null ? (byPath.get(note.parentPath) ?? null) : null;
+		if (parent === null || parent.kind !== 'activity') {
+			continue;
+		}
+		const group = groupByActivityPath.get(parent.targetPath);
+		if (group === undefined) {
+			continue;
+		}
+		group.tasks.push({ task: entryOf(note), epics: [] });
 	}
 
 	// --- Cells ---
