@@ -49,6 +49,7 @@ import {
 	type ContextMenuTarget,
 } from '../ui/context-menu';
 import { openInSplitView } from '../ui/split-view';
+import { registerSpacePanning } from '../ui/panning';
 import type { AddStoryInfo } from '../ui/board-renderer';
 import {
 	readBoardConfig,
@@ -144,6 +145,9 @@ export class BoardView extends FileView {
 	/** The map container element (present only while the map is rendered). */
 	private mapContainerEl: HTMLElement | null = null;
 
+	/** Clears the Space-pan body cursor classes on unload (T027). */
+	private panDisposer: (() => void) | null = null;
+
 	/** The last built grid model (used by the renderer / debug panel). */
 	private model: GridModel | null = null;
 
@@ -191,6 +195,23 @@ export class BoardView extends FileView {
 		this.allowNoFile = true;
 		this.getDebugMode = getDebugMode;
 		this.refreshDebounced = debounce(() => this.refreshMap(), 250);
+		// T027 (US10, R-14): Space-panning. The listeners live for the view's
+		// lifetime (component lifecycle cleanup); the scroll container is
+		// looked up lazily because every re-render replaces it.
+		this.panDisposer = registerSpacePanning(
+			(target, type, listener, options) => {
+				// The lifecycle registrar is overloaded per target/event pair;
+				// the module registers a fixed generic set (cast at this
+				// boundary — runtime behaviour is identical).
+				this.registerDomEvent(
+					target as never,
+					type as never,
+					listener as never,
+					options,
+				);
+			},
+			() => this.mapContainerEl,
+		);
 	}
 
 	getViewType(): string {
@@ -282,6 +303,8 @@ export class BoardView extends FileView {
 		this.model = null;
 		this.relevantPaths = new Set();
 		this.viewSwitchActionEl = null;
+		this.panDisposer?.();
+		this.panDisposer = null;
 		await super.onClose();
 	}
 

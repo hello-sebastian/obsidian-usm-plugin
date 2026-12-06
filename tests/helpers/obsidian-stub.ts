@@ -65,7 +65,25 @@ export class FileView {
 	}
 
 	registerEvent(_event: unknown): void {}
-	registerDomEvent(_el: unknown, _type: string, _handler: unknown): void {}
+	/**
+	 * Real attach (test-only): the real API registers through the component
+	 * lifecycle; the stub attaches without ref-tracking (no test closes a
+	 * view mid-file and vitest isolates files). `options` passes through so
+	 * capture-phase registrations (T027 pan suppression) behave like the
+	 * real API.
+	 */
+	registerDomEvent(
+		el: unknown,
+		type: string,
+		handler: unknown,
+		options?: boolean | AddEventListenerOptions,
+	): void {
+		(el as EventTarget).addEventListener(
+			type,
+			handler as EventListener,
+			options,
+		);
+	}
 
 	addAction(
 		_icon: string,

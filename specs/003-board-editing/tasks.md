@@ -184,7 +184,7 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 
 **Independent Test**: Hold Space; drag on the board; verify the cursor becomes a grab cursor and the board pans in both axes; release the Space key and verify panning stops.
 
-- [ ] T027 [US10] Implement Space-panning — src/ui/panning.ts: global keydown/keyup listener (registered with the component lifecycle), grab cursor on Space hold, pointer-drag scrolls both axes, ignore while inline editing or a modal/menu is open; wired in src/obsidian/board-view.ts (research R-14)
+- [X] T027 [US10] Implement Space-panning — src/ui/panning.ts: global keydown/keyup listener (registered with the component lifecycle), grab cursor on Space hold, pointer-drag scrolls both axes, ignore while inline editing or a modal/menu is open; wired in src/obsidian/board-view.ts (research R-14)
 
 **Checkpoint**: User Stories 1–10 are all functional and independently testable
 
