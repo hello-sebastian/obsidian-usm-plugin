@@ -545,11 +545,12 @@ export class BoardView extends FileView {
 	};
 
 	/**
-	 * Bound handler for the renderer's hierarchy-add callback (T018).
+	 * Bound handler for the renderer's hierarchy-add callback (T018 hover
+	 * "+", T026 empty-state button — `sourcePath` is null for the latter).
 	 */
 	private readonly onAddHierarchy = (
 		level: 'activity' | 'task' | 'epic',
-		sourcePath: string,
+		sourcePath: string | null,
 	): void => {
 		void this.handleAddHierarchy(level, sourcePath).catch((err: unknown) => {
 			console.error('USM: hierarchy addition failed', err);
@@ -1188,40 +1189,63 @@ export class BoardView extends FileView {
 	}
 
 	/**
-	 * T018 — add a hierarchy object (activity / task / epic) after the source.
-	 * The note is created with the source's parent relation, the link is
-	 * inserted after the source's block (task line + child epic lines, or
-	 * the activity's whole block), and the inline edit starts.
+	 * T018 — add a hierarchy object (activity / task / epic) after the
+	 * source. T026 — the empty-state buttons (FR-055–FR-057) call this
+	 * with `sourcePath: null`: the new object takes the first note of the
+	 * level above as its parent. The note is created with the parent
+	 * relation, the link is inserted after the source's block (task line +
+	 * child epic lines, or the activity's whole block) — for the empty
+	 * state after the parent's block (FR-029: never silently appended),
+	 * or at the body end when there is no parent (activity; the release
+	 * button keeps its own FR-025 append path) — and the inline edit
+	 * starts.
 	 */
 	private async handleAddHierarchy(
 		level: 'activity' | 'task' | 'epic',
-		sourcePath: string,
+		sourcePath: string | null,
 	): Promise<void> {
 		const file = this.file;
 		if (file === null) {
 			return;
 		}
-		const source = this.hierarchy.find((n) => n.kind === level && n.targetPath === sourcePath);
-		if (source === undefined) {
+		// Hover "+" (T018): the source object the new sibling follows; a
+		// stale path (note deleted externally) is a no-op. The empty
+		// state (T026) passes null — there is no source.
+		const source =
+			sourcePath === null
+				? undefined
+				: this.hierarchy.find(
+						(n) => n.kind === level && n.targetPath === sourcePath,
+					);
+		if (sourcePath !== null && source === undefined) {
 			return;
 		}
 
 		// The parent relation is written from the resolved parent's BASENAME
 		// (wikilink resolution is filename-based; a title is never a
-		// resolution source — same reason as handleAddStory).
+		// resolution source — same reason as handleAddStory). With a source
+		// the parent is the source's parent (the new object is its
+		// sibling); an empty-state add parents to the FIRST note of the
+		// level above (task → first activity, epic → first task) so the
+		// chain stays healthy when the next level is added; an activity
+		// carries no parent. The resolved parent note also anchors the
+		// empty-state insertion (FR-029).
 		let parentLink: string | null = null;
-		if (level === 'task') {
-			const activityPath = source.parentPath;
-			const activityNote = activityPath !== undefined && activityPath !== null
-				? this.hierarchy.find((n) => n.targetPath === activityPath)
-				: undefined;
-			parentLink = activityNote === undefined ? null : this.basenameOf(activityNote.targetPath);
-		} else if (level === 'epic') {
-			const taskPath = source.parentPath;
-			const taskNote = taskPath !== undefined && taskPath !== null
-				? this.hierarchy.find((n) => n.targetPath === taskPath)
-				: undefined;
-			parentLink = taskNote === undefined ? null : this.basenameOf(taskNote.targetPath);
+		let parentNote: HierarchyNoteEntry | undefined;
+		const parentKind: 'activity' | 'task' | null =
+			level === 'task' ? 'activity' : level === 'epic' ? 'task' : null;
+		if (parentKind !== null) {
+			if (source === undefined) {
+				parentNote = this.hierarchy.find((n) => n.kind === parentKind);
+			} else {
+				const parentPath = source.parentPath;
+				parentNote =
+					parentPath !== undefined && parentPath !== null
+						? this.hierarchy.find((n) => n.targetPath === parentPath)
+						: undefined;
+			}
+			parentLink =
+				parentNote === undefined ? null : this.basenameOf(parentNote.targetPath);
 		}
 
 		const content = buildHierarchyNoteContent({ object: level, title: UNTITLED, parent: parentLink });
@@ -1234,7 +1258,21 @@ export class BoardView extends FileView {
 		const links = parseBoardLinks(body);
 
 		let insertion: number;
-		if (level === 'epic') {
+		if (source === undefined) {
+			// Empty state (T026): FR-029 — the link belongs next to its
+			// parent, not silently at the body end. Task/epic insert
+			// after the first parent note's block (the ladder guarantees
+			// a parent exists; body-end is the defensive fallback).
+			// Activity has no parent (parentKind === null): append at
+			// the body end, the same position the "+ Add release" path
+			// uses (FR-025).
+			if (parentNote === undefined || parentKind === null) {
+				insertion = body.length;
+			} else {
+				insertion =
+					this.hierarchyBlockEnd(parentKind, parentNote, links, file) + 1;
+			}
+		} else if (level === 'epic') {
 			// Insert immediately after the source epic line; the block (epic +
 			// its stories) is consecutive-grouped per task.
 			insertion = source.bodyLineIndex + 1;

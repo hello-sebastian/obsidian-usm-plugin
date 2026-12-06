@@ -234,9 +234,10 @@ export class BoardRenderer {
 	/** Called when a story-add button is clicked (T017). */
 	private readonly onAddStory: ((info: AddStoryInfo) => void) | undefined;
 
-	/** Called when a hierarchy add button is clicked (T018). */
+	/** Called when a hierarchy add button is clicked (T018 hover "+",
+	 *  T026 empty-state button — `sourcePath` is null for the latter). */
 	private readonly onAddHierarchy:
-		| ((level: 'activity' | 'task' | 'epic', sourcePath: string) => void)
+		| ((level: 'activity' | 'task' | 'epic', sourcePath: string | null) => void)
 		| undefined;
 
 	/** Called when the release add button is clicked (T019). */
@@ -461,7 +462,7 @@ export class BoardRenderer {
 		onAddStory?: (info: AddStoryInfo) => void,
 		onAddHierarchy?: (
 			level: 'activity' | 'task' | 'epic',
-			sourcePath: string,
+			sourcePath: string | null,
 		) => void,
 		onAddRelease?: (afterReleasePath: string | null) => void,
 		onContextMenu?: (
@@ -509,6 +510,9 @@ export class BoardRenderer {
 		}
 		this.renderedTasks = taskList;
 		this.renderedActivities = activityList;
+		// Empty-state buttons (T026) sit at the top of the board — the
+		// position of the first object of the first empty level.
+		this.renderEmptyStateButton(board, model);
 		// The shared grid template (R-18): every grid (the header block and
 		// all section grids) uses the identical column template so columns
 		// align across the header and all sections by construction. The
@@ -683,6 +687,41 @@ export class BoardRenderer {
 		btn.addEventListener('click', (evt) => {
 			evt.stopPropagation();
 			this.onAddRelease?.(null);
+		});
+	}
+
+	/**
+	 * Empty-state button (T026, FR-055–FR-057): the first hierarchy level
+	 * with no note on the board gets its "+ Add" button at the top of the
+	 * board — the position of the first object of that level. The ladder
+	 * (activity → task → epic) implements US9's build-from-empty flow: a
+	 * level's button appears once the levels above it carry notes. The
+	 * trigger is note presence per level, not per parent: a childless
+	 * activity/task has no cell in the grid model (columns are derived
+	 * from epics), so a per-parent position does not exist. The release
+	 * level keeps its own always-rendered button (T019, FR-058).
+	 */
+	private renderEmptyStateButton(
+		board: HTMLElement,
+		model: GridModel,
+	): void {
+		if (this.onAddHierarchy === undefined) {
+			return;
+		}
+		const levels = model.levels;
+		const level = (['activity', 'task', 'epic'] as const).find(
+			(l) => !levels[l],
+		);
+		if (level === undefined) {
+			return;
+		}
+		const btn = board.createEl('button', { cls: 'usm-add-level-btn' });
+		btn.createSpan({ cls: 'usm-add-icon' });
+		setIcon(btn.firstElementChild as HTMLElement, 'plus');
+		btn.appendChild(document.createTextNode(' ' + t(`add.${level}`)));
+		btn.addEventListener('click', (evt) => {
+			evt.stopPropagation();
+			this.onAddHierarchy?.(level, null);
 		});
 	}
 

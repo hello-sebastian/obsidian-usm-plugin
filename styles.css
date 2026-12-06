@@ -262,7 +262,8 @@ contains focus, then shown on the right side of the header. */
 	gap: var(--size-4-1);
 }
 .usm-add-story-btn svg,
-.usm-add-release-btn svg {
+.usm-add-release-btn svg,
+.usm-add-level-btn svg {
 	width: 1.1em;
 	height: 1.1em;
 	flex: none;
@@ -275,8 +276,11 @@ contains focus, then shown on the right side of the header. */
 	outline: none;
 }
 
-/* "+ Add release" button (T019): below the last release section. */
-.usm-add-release-btn {
+/* "+ Add release" button (T019): below the last release section. The
+   empty-state hierarchy buttons (T026, FR-055–FR-057) share the style —
+   same "+ Add X" affordance at the top of the board. */
+.usm-add-release-btn,
+.usm-add-level-btn {
 	flex: none;
 	align-self: flex-start;
 	padding: var(--size-4-1) var(--size-4-2);
@@ -292,7 +296,9 @@ contains focus, then shown on the right side of the header. */
 	gap: var(--size-4-1);
 }
 .usm-add-release-btn:hover,
-.usm-add-release-btn:focus-visible {
+.usm-add-release-btn:focus-visible,
+.usm-add-level-btn:hover,
+.usm-add-level-btn:focus-visible {
 	color: var(--text-normal);
 	border-color: var(--interactive-accent);
 	background: var(--background-modifier-hover) !important;

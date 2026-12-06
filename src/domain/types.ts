@@ -218,4 +218,15 @@ export interface GridModel {
 		epic: boolean;
 		release: boolean;
 	};
+	/**
+	 * Level presence (T026, FR-055–FR-057): does the board carry at least
+	 * one resolved note of each hierarchy level? The renderer shows the
+	 * empty-state button of the first level without a note. Computed from
+	 * the board's hierarchy notes — release notes are not a level.
+	 */
+	levels: {
+		activity: boolean;
+		task: boolean;
+		epic: boolean;
+	};
 }

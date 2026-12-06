@@ -391,3 +391,21 @@ describe('buildGridModel — per-note identity (duplicate titles)', () => {
 		]);
 	});
 });
+
+describe('buildGridModel — level presence (T026, FR-055–FR-057)', () => {
+	it('reports no level presence for an empty board', () => {
+		const model = buildGridModel([], []);
+		expect(model.levels).toEqual({ activity: false, task: false, epic: false });
+	});
+
+	it('reports presence per level from the resolved hierarchy notes', () => {
+		const model = buildGridModel([], fixtureTree());
+		expect(model.levels).toEqual({ activity: true, task: true, epic: true });
+	});
+
+	it('does not count release notes as level presence', () => {
+		const tree = [makeHierarchy('release', 'v1.0', pathFor('v1.0'))];
+		const model = buildGridModel([], tree);
+		expect(model.levels).toEqual({ activity: false, task: false, epic: false });
+	});
+});

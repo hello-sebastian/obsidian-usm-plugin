@@ -172,7 +172,7 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 
 **Independent Test**: Create an empty board; verify the "+ Add release" button appears; create a release; verify the button moves below the last release; verify the "+ Add activity" button appears when the board has no activity, and so on for tasks and epics.
 
-- [ ] T026 [US9] Implement the empty-state buttons — render "+ Add activity"/"+ Add task"/"+ Add epic" at the first-position of their level when empty, and "+ Add release" at the position of the first Release (moving below the last release once one exists), in src/ui/board-renderer.ts, wired to the addition flows from US3 (T017–T019)
+- [X] T026 [US9] Implement the empty-state buttons — render "+ Add activity"/"+ Add task"/"+ Add epic" at the first-position of their level when empty, and "+ Add release" at the position of the first Release (moving below the last release once one exists), in src/ui/board-renderer.ts, wired to the addition flows from US3 (T017–T019)
 
 **Checkpoint**: User Stories 1–9 are all functional and independently testable
 

@@ -80,6 +80,9 @@ export function buildGridModel(
 	const seen = new Set<string>();
 	const epicNotes: HierarchyNoteEntry[] = [];
 	const releaseNotes: HierarchyNoteEntry[] = [];
+	// Level presence for the empty-state buttons (T026, FR-055–FR-057):
+	// one resolved note per level is enough; releases are not a level.
+	const levels = { activity: false, task: false, epic: false };
 	for (const note of hierarchy) {
 		if (seen.has(note.targetPath)) {
 			continue;
@@ -87,8 +90,13 @@ export function buildGridModel(
 		seen.add(note.targetPath);
 		if (note.kind === 'epic') {
 			epicNotes.push(note);
+			levels.epic = true;
 		} else if (note.kind === 'release') {
 			releaseNotes.push(note);
+		} else if (note.kind === 'activity') {
+			levels.activity = true;
+		} else if (note.kind === 'task') {
+			levels.task = true;
 		}
 	}
 
@@ -274,5 +282,6 @@ export function buildGridModel(
 		releases,
 		cells,
 		unassigned,
+		levels,
 	};
 }

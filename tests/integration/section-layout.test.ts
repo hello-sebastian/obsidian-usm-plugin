@@ -186,6 +186,8 @@ describe('T002 — section-based DOM structure (R-17, R-18, R-19, R-22)', () => 
 				epic: false,
 				release: false,
 			},
+			// Every level carries a note — no empty-state button (T026).
+			levels: { activity: true, task: true, epic: true },
 		};
 		// Rendering must not throw for the empty release row.
 		const container = renderModel(model);
