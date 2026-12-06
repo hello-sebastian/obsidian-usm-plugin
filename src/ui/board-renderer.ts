@@ -45,8 +45,8 @@
  *   their note in the standard view).
  */
 import { setIcon } from 'obsidian';
-import type { GridModel, StoryEntry } from '../domain/types';
-import { UNASSIGNED, cellKey, normalizeKey } from '../domain/types';
+import type { GridModel, LabelledNote, StoryEntry } from '../domain/types';
+import { UNASSIGNED, cellKey } from '../domain/types';
 import { t } from './en';
 import { createStoryCard } from './story-card';
 import type { ContextMenuTarget } from './context-menu';
@@ -81,8 +81,10 @@ export type StoryDropCallback = (
 
 /**
  * One flattened leaf column of the grid: an epic under a task under an
- * activity. The normalized keys are also how the renderer maps a header
- * cell to this column (labels are unique per key within the model).
+ * activity. The keys are the notes' identity paths (targetPath, or the
+ * UNASSIGNED sentinel) — they are how the renderer maps a header cell to
+ * this column and how cell keys are composed (labels are unique per key
+ * because keys are note identities, data-model E-06).
  */
 export interface EpicColumnInfo {
 	activityKey: string;
@@ -183,7 +185,10 @@ export type ReleaseDropCallback = (
 	targetBoundary: number,
 ) => void;
 
-/** Target info passed to the story-add callback (T017). */
+/**
+ * Target info passed to the story-add callback (T017). The keys are the
+ * notes' identity paths (targetPath, or the UNASSIGNED sentinel).
+ */
 export interface AddStoryInfo {
 	activityKey: string;
 	taskKey: string;
@@ -486,10 +491,10 @@ export class BoardRenderer {
 		const taskList: TaskInfo[] = [];
 		const activityList: ActivityInfo[] = [];
 		for (const activity of model.activities) {
-			const activityKey = normalizeKey(activity.activity);
+			const activityKey = activity.activity.key;
 			activityList.push({ activityKey });
 			for (const task of activity.tasks) {
-				taskList.push({ activityKey, taskKey: normalizeKey(task.task) });
+				taskList.push({ activityKey, taskKey: task.task.key });
 			}
 		}
 		this.renderedTasks = taskList;
@@ -540,8 +545,8 @@ export class BoardRenderer {
 				cls: 'usm-header-cell--activity',
 			});
 			cell.setCssProps({ '--usm-col': `span ${span}`, '--usm-row': '1' });
-			this.renderHeaderContent(cell, 'activity', activity.activity, model);
-			this.wireActivityDrag(cell, activity.activity, activityIndex, model);
+			this.renderHeaderContent(cell, 'activity', activity.activity);
+			this.wireActivityDrag(cell, activity.activity, activityIndex);
 			activityIndex += 1;
 		}
 
@@ -555,8 +560,8 @@ export class BoardRenderer {
 					'--usm-col': `span ${task.epics.length}`,
 					'--usm-row': '2',
 				});
-				this.renderHeaderContent(cell, 'task', task.task, model);
-				this.wireTaskDrag(cell, task.task, taskIndex, model);
+				this.renderHeaderContent(cell, 'task', task.task);
+				this.wireTaskDrag(cell, task.task, taskIndex);
 				taskIndex += 1;
 			}
 		}
@@ -569,8 +574,8 @@ export class BoardRenderer {
 				for (const epic of task.epics) {
 					const cell = epicRow.createDiv({ cls: 'usm-header-cell--epic' });
 					cell.setCssProps({ '--usm-col': 'span 1', '--usm-row': '3' });
-					this.renderHeaderContent(cell, 'epic', epic, model);
-					this.wireEpicDrag(cell, epic, epicIndex, model);
+					this.renderHeaderContent(cell, 'epic', epic);
+					this.wireEpicDrag(cell, epic, epicIndex);
 					epicIndex += 1;
 				}
 			}
@@ -594,27 +599,27 @@ export class BoardRenderer {
 	): void {
 		const releases = board.createDiv({ cls: 'usm-board-releases' });
 		const orderedReleases = [
-			...model.releases.filter((label) => label === UNASSIGNED),
-			...model.releases.filter((label) => label !== UNASSIGNED),
+			...model.releases.filter((release) => release.key === UNASSIGNED),
+			...model.releases.filter((release) => release.key !== UNASSIGNED),
 		];
 
-		const nonUnassigned = orderedReleases.filter((l) => l !== UNASSIGNED);
-		for (const releaseLabel of orderedReleases) {
+		// Keys are note identities (targetPath), unique per entry — the
+		// position among the non-UNASSIGNED entries is the release index.
+		const nonUnassigned = orderedReleases.filter((r) => r.key !== UNASSIGNED);
+		for (const release of orderedReleases) {
 			const section = releases.createEl('section', { cls: 'usm-release' });
 			const releaseIndex =
-				releaseLabel === UNASSIGNED
-					? -1
-					: nonUnassigned.indexOf(releaseLabel);
+				release.key === UNASSIGNED ? -1 : nonUnassigned.indexOf(release);
 			if (releaseIndex >= 0) {
 				section.setAttribute('data-usm-release-index', String(releaseIndex));
 			}
-			this.renderReleaseHeader(section, releaseLabel, model, releaseIndex);
+			this.renderReleaseHeader(section, release, releaseIndex);
 
 			const body = section.createDiv({ cls: 'usm-release-body' });
 			const grid = body.createDiv({ cls: 'usm-release-grid' });
 			grid.setCssProps({ '--usm-grid-cols': gridCols });
 
-			const releaseKey = normalizeKey(releaseLabel);
+			const releaseKey = release.key;
 			epicColumns.forEach((epicColumn, columnIndex) => {
 				const column = grid.createDiv({ cls: 'usm-epic-column' });
 				column.setCssProps({ '--usm-col': `${columnIndex + 1}` });
@@ -677,8 +682,7 @@ export class BoardRenderer {
 	 */
 	private renderReleaseHeader(
 		section: HTMLElement,
-		releaseLabel: string,
-		model: GridModel,
+		release: LabelledNote,
 		releaseIndex: number = -1,
 	): void {
 		const header = section.createDiv({ cls: 'usm-release-header' });
@@ -686,7 +690,7 @@ export class BoardRenderer {
 		// the stylesheet can render a dedicated, visually distinct section
 		// (dashed top divider, muted title) without a full-box border on
 		// the title element.
-		if (releaseLabel === UNASSIGNED) {
+		if (release.key === UNASSIGNED) {
 			header.addClass('usm-release-header--unassigned');
 		}
 		// Reserved release toggle (FR-034, R-21): a visible chevron that is
@@ -699,9 +703,9 @@ export class BoardRenderer {
 		toggle.setAttribute('tabindex', '-1');
 		setIcon(toggle, 'chevron-down');
 		const title = header.createDiv({ cls: 'usm-release-title' });
-		this.renderHeaderContent(title, 'release', releaseLabel, model);
+		this.renderHeaderContent(title, 'release', release);
 		if (releaseIndex >= 0) {
-			this.wireReleaseDrag(title, releaseLabel, releaseIndex, model);
+			this.wireReleaseDrag(title, release, releaseIndex);
 		}
 	}
 
@@ -714,15 +718,14 @@ export class BoardRenderer {
 	 */
 	private wireReleaseDrag(
 		title: HTMLElement,
-		releaseLabel: string,
+		release: LabelledNote,
 		index: number,
-		model: GridModel,
 	): void {
 		if (this.onReleaseDrop === undefined) {
 			return;
 		}
-		const key = normalizeKey(releaseLabel);
-		const linkPath = model.headerLinks.get(`release:${key}`);
+		// The entry key IS the note path (UNASSIGNED → inert).
+		const linkPath = release.key === UNASSIGNED ? undefined : release.key;
 		if (linkPath === undefined) {
 			return;
 		}
@@ -738,22 +741,22 @@ export class BoardRenderer {
 
 	/**
 	 * Flatten the Activity → Task → Epic hierarchy into the ordered list
-	 * of leaf (Epic) columns, recovering each level's normalized key from
-	 * its first-appearance label. Labels are unique per key within the
-	 * model, and `normalizeKey` is idempotent on the UNASSIGNED sentinel,
-	 * so the label → key mapping is exact (data-model.md E-06).
+	 * of leaf (Epic) columns. Each level's key is the note's identity path
+	 * ({@link LabelledNote}.key — targetPath, or the UNASSIGNED sentinel),
+	 * so two notes sharing a display title stay distinct columns
+	 * (data-model E-06).
 	 */
 	private flattenEpicColumns(model: GridModel): EpicColumn[] {
 		const columns: EpicColumn[] = [];
 		for (const activity of model.activities) {
-			const activityKey = normalizeKey(activity.activity);
+			const activityKey = activity.activity.key;
 			for (const task of activity.tasks) {
-				const taskKey = normalizeKey(task.task);
+				const taskKey = task.task.key;
 				for (const epic of task.epics) {
 					columns.push({
 						activityKey,
 						taskKey,
-						epicKey: normalizeKey(epic),
+						epicKey: epic.key,
 					});
 				}
 			}
@@ -771,10 +774,11 @@ export class BoardRenderer {
 	}
 
 	/**
-	 * Fill a header element with its content (FR-007). When the value is a
-	 * wikilink (a link path is recorded in `model.headerLinks`), the header
-	 * becomes a clickable, keyboard-accessible link that opens the linked
-	 * note. Otherwise it renders as an inert visual label.
+	 * Fill a header element with its content (FR-007). When the entry
+	 * resolves to a note (its key is a note path — not the UNASSIGNED
+	 * sentinel), the header becomes a clickable, keyboard-accessible link
+	 * that opens the linked note. Otherwise it renders as an inert visual
+	 * label.
 	 *
 	 * Used for the column-header cells (Activity / Task / Epic) and the
 	 * release section titles. The element's grid placement (if any) is set
@@ -784,27 +788,24 @@ export class BoardRenderer {
 	private renderHeaderContent(
 		headerEl: HTMLElement,
 		level: HeaderLevel,
-		label: string,
-		model: GridModel,
+		entry: LabelledNote,
 	): void {
-		const linkPath = model.headerLinks.get(
-			`${level}:${normalizeKey(label)}`,
-		);
+		// The entry key IS the note path (UNASSIGNED → inert, no link).
+		const linkPath = entry.key === UNASSIGNED ? undefined : entry.key;
 		// "Unassigned" section header (FR-011): mark it so the stylesheet
 		// can render a dedicated, visually distinct section (dashed border,
-		// muted text). UNASSIGNED headers are always inert — the model never
-		// records a link path for the sentinel. The release level is handled
-		// by the release header's own modifier class (see
+		// muted text). UNASSIGNED headers are always inert. The release
+		// level is handled by the release header's own modifier class (see
 		// renderReleaseHeader) so the title does not inherit a full-box
 		// dashed border.
-		if (label === UNASSIGNED && level !== 'release') {
+		if (entry.label === UNASSIGNED && level !== 'release') {
 			headerEl.addClass('usm-header-unassigned');
 		}
 		// The label is wrapped in a span so the parent can be a flex
 		// container (vertical centering) while the span carries the
 		// ellipsis clipping.
 		const labelSpan = headerEl.createSpan({ cls: 'usm-header-label' });
-		labelSpan.setText(this.displayLabel(label));
+		labelSpan.setText(this.displayLabel(entry.label));
 		if (linkPath === undefined) {
 			// Plain-text value → inert visual label.
 			return;
@@ -828,7 +829,7 @@ export class BoardRenderer {
 				onSingle: () => this.openLink(linkPath),
 				onDouble: () =>
 					renameTarget(
-						{ kind: level, path: linkPath, title: label },
+						{ kind: level, path: linkPath, title: entry.label },
 						labelSpan,
 					),
 			});
@@ -863,7 +864,7 @@ export class BoardRenderer {
 		// Typed context menu (T020, US4) — the label itself is the object's
 		// title (UNASSIGNED never reaches here: no linkPath). The label span
 		// is also the rename target for the menu's Rename action (T021).
-		this.wireContextMenu(headerEl, level, linkPath, label, labelSpan);
+		this.wireContextMenu(headerEl, level, linkPath, entry.label, labelSpan);
 	}
 
 	/**
@@ -874,12 +875,11 @@ export class BoardRenderer {
 	 */
 	private wireTaskDrag(
 		cell: HTMLElement,
-		label: string,
+		entry: LabelledNote,
 		index: number,
-		model: GridModel,
 	): void {
-		const key = normalizeKey(label);
-		const linkPath = model.headerLinks.get(`task:${key}`);
+		// The entry key IS the note path (UNASSIGNED → inert).
+		const linkPath = entry.key === UNASSIGNED ? undefined : entry.key;
 		if (linkPath === undefined) {
 			return;
 		}
@@ -905,12 +905,11 @@ export class BoardRenderer {
 	 */
 	private wireActivityDrag(
 		cell: HTMLElement,
-		label: string,
+		entry: LabelledNote,
 		index: number,
-		model: GridModel,
 	): void {
-		const key = normalizeKey(label);
-		const linkPath = model.headerLinks.get(`activity:${key}`);
+		// The entry key IS the note path (UNASSIGNED → inert).
+		const linkPath = entry.key === UNASSIGNED ? undefined : entry.key;
 		if (linkPath === undefined) {
 			return;
 		}
@@ -936,12 +935,11 @@ export class BoardRenderer {
 	 */
 	private wireEpicDrag(
 		cell: HTMLElement,
-		label: string,
+		entry: LabelledNote,
 		index: number,
-		model: GridModel,
 	): void {
-		const key = normalizeKey(label);
-		const linkPath = model.headerLinks.get(`epic:${key}`);
+		// The entry key IS the note path (UNASSIGNED → inert).
+		const linkPath = entry.key === UNASSIGNED ? undefined : entry.key;
 		if (linkPath === undefined) {
 			return;
 		}

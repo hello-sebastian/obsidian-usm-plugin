@@ -154,7 +154,7 @@ describe('story drop (T012, US1)', () => {
 	it('a self-drop is a cancel — no writes, no re-render of the body', async () => {
 		const { view, vault } = await renderFresh();
 		const columns = Array.from(view.contentEl.querySelectorAll('.usm-epic-column'));
-		const r1Col = columns.find((c) => c.getAttribute('data-usm-cell-key')?.endsWith('::r1'));
+		const r1Col = columns.find((c) => c.getAttribute('data-usm-cell-key')?.endsWith('::R1.md'));
 		expect(r1Col).toBeDefined();
 		rects.set(r1Col as HTMLElement, domRect(0, 0, 200, 600));
 
@@ -176,7 +176,7 @@ describe('story drop (T012, US1)', () => {
 	it('reorders a story within its cell (body order) without rewriting frontmatter', async () => {
 		const { view, vault } = await renderFresh();
 		const r1Col = Array.from(view.contentEl.querySelectorAll('.usm-epic-column'))
-			.find((c) => c.getAttribute('data-usm-cell-key')?.endsWith('::r1')) as HTMLElement;
+			.find((c) => c.getAttribute('data-usm-cell-key')?.endsWith('::R1.md')) as HTMLElement;
 		rects.set(r1Col, domRect(0, 0, 200, 600));
 		const cards = Array.from(r1Col.querySelectorAll('.usm-story-card')) as HTMLElement[];
 		const s1Card = cards[0]!;
@@ -216,8 +216,8 @@ describe('story drop (T012, US1)', () => {
 	it('moves a story to another release row and rewrites its release slot', async () => {
 		const { view, vault } = await renderFresh();
 		const cols = Array.from(view.contentEl.querySelectorAll('.usm-epic-column'));
-		const r1Col = cols.find((c) => c.getAttribute('data-usm-cell-key')?.endsWith('::r1')) as HTMLElement;
-		const r2Col = cols.find((c) => c.getAttribute('data-usm-cell-key')?.endsWith('::r2')) as HTMLElement;
+		const r1Col = cols.find((c) => c.getAttribute('data-usm-cell-key')?.endsWith('::R1.md')) as HTMLElement;
+		const r2Col = cols.find((c) => c.getAttribute('data-usm-cell-key')?.endsWith('::R2.md')) as HTMLElement;
 		expect(r2Col).toBeDefined();
 		rects.set(r1Col, domRect(0, 0, 200, 600));
 		rects.set(r2Col, domRect(0, 600, 200, 300));

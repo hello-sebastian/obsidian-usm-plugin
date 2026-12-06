@@ -100,9 +100,14 @@ usm-view: map
 1. Add a user header/text above the link list in the board file; add/move/delete objects.
 2. **Expected**: the header text is preserved byte-for-byte; the link list is re-ordered correctly; no other content is modified.
 
+### Q12 — Per-note object identity: duplicate titles stay distinct (refinement T021a)
+
+1. Create two epic notes with the same title (e.g. both `Untitled`, different files) and link both to the board; add one story to each via **Add story**.
+2. **Expected**: each story appears only under its own epic column and dragging a story onto the other epic targets the correct column; repeat with two releases titled `Untitled` — each gets its own row and each story renders only in its own row.
+
 ## Expected outcome summary
 
-All 11 scenarios pass on the desktop test-vault, with Q11 and Q8 verified on mobile in the E2E environment. Success criteria: SC-001 (moves persist, order stable across re-renders), SC-002 (additions ≤ 10s; edit field always visible), SC-003 (rename = one Enter; one of commit/cancel), SC-004 (children dialog always shown; 100% deletes remove file + link), SC-005 (user notes preserved byte-for-byte), SC-006 (auto-scroll; 3px highlight visible), SC-007 (blank board → first release added cleanly).
+All 12 scenarios pass on the desktop test-vault, with Q11 and Q8 verified on mobile in the E2E environment. Success criteria: SC-001 (moves persist, order stable across re-renders), SC-002 (additions ≤ 10s; edit field always visible), SC-003 (rename = one Enter; one of commit/cancel), SC-004 (children dialog always shown; 100% deletes remove file + link), SC-005 (user notes preserved byte-for-byte), SC-006 (auto-scroll; 3px highlight visible), SC-007 (blank board → first release added cleanly).
 
 ## Known limitations (intentional)
 

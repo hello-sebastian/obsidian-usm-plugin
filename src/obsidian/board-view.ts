@@ -581,8 +581,9 @@ export class BoardView extends FileView {
 	/**
 	 * Resolve the relation slots for a story landing in `targetCellKey`
 	 * (T012): epic and release always (set or remove); stored task/activity
-	 * re-derive from the target chain (or remove when broken). The caller
-	 * passes the fresh hierarchy data through the model's header links.
+	 * re-derive from the target chain (or remove when broken). The cell
+	 * key components are note targetPaths (object identity), so the target
+	 * epic/release resolve directly by path.
 	 */
 	private resolveStoryMoveSlots(
 		targetCellKey: string,
@@ -592,18 +593,15 @@ export class BoardView extends FileView {
 		taskLink: string | null;
 		activityLink: string | null;
 	} {
-		const model = this.model;
 		const parts = targetCellKey.split('::');
 		const epicKey = parts[2] ?? UNASSIGNED;
 		const releaseKey = parts[3] ?? UNASSIGNED;
 		const basename = (path: string): string =>
 			path.split('/').pop()?.replace(/\.md$/, '') ?? path;
-		const headerLinks = model?.headerLinks;
 
-		const epicPath =
-			epicKey !== UNASSIGNED ? headerLinks?.get(`epic:${epicKey}`) : undefined;
-		const releasePath =
-			releaseKey !== UNASSIGNED ? headerLinks?.get(`release:${releaseKey}`) : undefined;
+		// Cell key components ARE the note paths (data-model E-03).
+		const epicPath = epicKey !== UNASSIGNED ? epicKey : undefined;
+		const releasePath = releaseKey !== UNASSIGNED ? releaseKey : undefined;
 
 		let epicLink: string | null = null;
 		let taskLink: string | null = null;
@@ -673,7 +671,7 @@ export class BoardView extends FileView {
 		// Resolve the target chain through the flattened column the pointer
 		// hovers over — the epic lands in that column's parent context.
 		const targetTask = this.hierarchy.find(
-			(n) => n.kind === 'task' && n.key === targetColumn.taskKey,
+			(n) => n.kind === 'task' && n.targetPath === targetColumn.taskKey,
 		);
 		const targetActivity =
 			targetTask?.parentPath != null
@@ -788,7 +786,7 @@ export class BoardView extends FileView {
 		// Resolve the target activity by key — the task lands in that
 		// activity's sequence of tasks.
 		const targetActivity = this.hierarchy.find(
-			(n) => n.kind === 'activity' && n.key === targetColumn.activityKey,
+			(n) => n.kind === 'activity' && n.targetPath === targetColumn.activityKey,
 		);
 		if (targetActivity === undefined || targetActivity.targetPath === null) {
 			return;
@@ -892,7 +890,7 @@ export class BoardView extends FileView {
 		// Resolve the target activity by key — the activity lands in that
 		// position in the activities sequence.
 		const targetActivity = this.hierarchy.find(
-			(n) => n.kind === 'activity' && n.key === targetColumn.activityKey,
+			(n) => n.kind === 'activity' && n.targetPath === targetColumn.activityKey,
 		);
 		if (targetActivity === undefined || targetActivity.targetPath === null) {
 			return;
@@ -1039,7 +1037,8 @@ export class BoardView extends FileView {
 	 * T017 — add a story to a cell. Creates the note with the cell's
 	 * relations, inserts the link at the bottom of the cell's story block
 	 * (or the end of the body for an empty cell), then starts the inline
-	 * edit to name it.
+	 * edit to name it. The cell key components are note targetPaths
+	 * (object identity), so the chain resolves directly by path.
 	 */
 	private async handleAddStory(info: AddStoryInfo): Promise<void> {
 		const file = this.file;
@@ -1047,36 +1046,38 @@ export class BoardView extends FileView {
 		if (file === null || model === null) {
 			return;
 		}
-		const headerLinks = model.headerLinks;
 
 		// Chain: epic → task → activity (mirrors resolveStoryMoveSlots).
-		let activityTitle: string | null = null;
-		let taskTitle: string | null = null;
-		let epicTitle: string | null = null;
-		let releaseTitle: string | null = null;
+		// Relation values are the resolved notes' BASENAMES: wikilink
+		// resolution is filename/alias-based (metadataCache.getFirstLinkpathDest),
+		// a frontmatter title is never a resolution source — a title can collide
+		// with another note's name (two "Untitled" notes) or resolve to nothing
+		// after a rename (T021 renames the title, never the file name).
+		let activityLink: string | null = null;
+		let taskLink: string | null = null;
+		let epicLink: string | null = null;
+		let releaseLink: string | null = null;
 		if (info.epicKey !== UNASSIGNED) {
-			const epicPath = headerLinks.get(`epic:${info.epicKey}`);
-			const epicNote = epicPath !== undefined ? this.hierarchy.find((n) => n.targetPath === epicPath) : undefined;
-			epicTitle = epicNote?.title ?? null;
+			const epicNote = this.hierarchy.find((n) => n.targetPath === info.epicKey);
+			epicLink = epicNote === undefined ? null : this.basenameOf(epicNote.targetPath);
 			const taskPath = epicNote?.parentPath ?? undefined;
 			const taskNote = taskPath !== undefined ? this.hierarchy.find((n) => n.targetPath === taskPath) : undefined;
-			taskTitle = taskNote?.title ?? null;
+			taskLink = taskNote === undefined ? null : this.basenameOf(taskNote.targetPath);
 			const activityPath = taskNote?.parentPath ?? undefined;
 			const activityNote = activityPath !== undefined ? this.hierarchy.find((n) => n.targetPath === activityPath) : undefined;
-			activityTitle = activityNote?.title ?? null;
+			activityLink = activityNote === undefined ? null : this.basenameOf(activityNote.targetPath);
 		}
 		if (info.releaseKey !== UNASSIGNED) {
-			const releasePath = headerLinks.get(`release:${info.releaseKey}`);
-			const releaseNote = releasePath !== undefined ? this.hierarchy.find((n) => n.targetPath === releasePath) : undefined;
-			releaseTitle = releaseNote?.title ?? null;
+			const releaseNote = this.hierarchy.find((n) => n.targetPath === info.releaseKey);
+			releaseLink = releaseNote === undefined ? null : this.basenameOf(releaseNote.targetPath);
 		}
 
 		const content = buildStoryNoteContent({
 			title: UNTITLED,
-			activity: activityTitle,
-			task: taskTitle,
-			epic: epicTitle,
-			release: releaseTitle,
+			activity: activityLink,
+			task: taskLink,
+			epic: epicLink,
+			release: releaseLink,
 		});
 		const newFile = await this.createUniqueNote(file, sanitizeFileName(UNTITLED), content);
 		if (newFile === null) {
@@ -1116,20 +1117,25 @@ export class BoardView extends FileView {
 			return;
 		}
 
-		let parentTitle: string | null = null;
+		// The parent relation is written from the resolved parent's BASENAME
+		// (wikilink resolution is filename-based; a title is never a
+		// resolution source — same reason as handleAddStory).
+		let parentLink: string | null = null;
 		if (level === 'task') {
 			const activityPath = source.parentPath;
-			parentTitle = activityPath !== undefined && activityPath !== null
-				? this.hierarchy.find((n) => n.targetPath === activityPath)?.title ?? null
-				: null;
+			const activityNote = activityPath !== undefined && activityPath !== null
+				? this.hierarchy.find((n) => n.targetPath === activityPath)
+				: undefined;
+			parentLink = activityNote === undefined ? null : this.basenameOf(activityNote.targetPath);
 		} else if (level === 'epic') {
 			const taskPath = source.parentPath;
-			parentTitle = taskPath !== undefined && taskPath !== null
-				? this.hierarchy.find((n) => n.targetPath === taskPath)?.title ?? null
-				: null;
+			const taskNote = taskPath !== undefined && taskPath !== null
+				? this.hierarchy.find((n) => n.targetPath === taskPath)
+				: undefined;
+			parentLink = taskNote === undefined ? null : this.basenameOf(taskNote.targetPath);
 		}
 
-		const content = buildHierarchyNoteContent({ object: level, title: UNTITLED, parent: parentTitle });
+		const content = buildHierarchyNoteContent({ object: level, title: UNTITLED, parent: parentLink });
 		const newFile = await this.createUniqueNote(file, sanitizeFileName(UNTITLED), content);
 		if (newFile === null) {
 			return;

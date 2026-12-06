@@ -96,19 +96,25 @@ describe('pipeline — fixture board end to end (SC-002, SC-003)', () => {
 		// Columns: epic notes in body order, consecutive-grouped by their
 		// derived chain (Registration + Login share Sign up under Onboarding).
 		expect(model.activities).toHaveLength(2);
-		expect(model.activities[0]?.activity).toBe('Onboarding');
-		expect(model.activities[0]?.tasks.map((t) => t.task)).toEqual(['Sign up']);
-		expect(model.activities[0]?.tasks[0]?.epics).toEqual([
+		expect(model.activities[0]?.activity.label).toBe('Onboarding');
+		expect(model.activities[0]?.tasks.map((t) => t.task.label)).toEqual(['Sign up']);
+		expect(model.activities[0]?.tasks[0]?.epics.map((e) => e.label)).toEqual([
 			'Registration',
 			'Login',
 		]);
 		// Trailing Unassigned epic column (broken-chain/ghost-story cells).
-		expect(model.activities[1]?.activity).toBe(UNASSIGNED);
-		expect(model.activities[1]?.tasks[0]?.epics).toEqual([UNASSIGNED]);
+		expect(model.activities[1]?.activity.key).toBe(UNASSIGNED);
+		expect(model.activities[1]?.tasks[0]?.epics.map((e) => e.key)).toEqual([
+			UNASSIGNED,
+		]);
 
 		// Release rows: Unassigned first (S3/S5/Missing lack a release),
-		// then body order.
-		expect(model.releases).toEqual([UNASSIGNED, 'v1.0', 'v2.0']);
+		// then body order — one row per release note, keyed by targetPath.
+		expect(model.releases.map((r) => r.key)).toEqual([
+			UNASSIGNED,
+			'v1.0.md',
+			'v2.0.md',
+		]);
 
 		// Every level has an "Unassigned" section (FR-011).
 		expect(model.unassigned).toEqual({
@@ -118,12 +124,13 @@ describe('pipeline — fixture board end to end (SC-002, SC-003)', () => {
 			release: true,
 		});
 
-		// The expected cells, holding all 8 entries.
+		// The expected cells, holding all 8 entries. Cell key components
+		// are note targetPaths (object identity).
 		expect([...model.cells.keys()].sort()).toEqual(
 			[
-				cellKey('onboarding', 'sign up', 'registration', 'v1.0'),
-				cellKey('onboarding', 'sign up', 'login', UNASSIGNED),
-				cellKey(UNASSIGNED, UNASSIGNED, UNASSIGNED, 'v1.0'),
+				cellKey('Onboarding.md', 'Sign up.md', 'Registration.md', 'v1.0.md'),
+				cellKey('Onboarding.md', 'Sign up.md', 'Login.md', UNASSIGNED),
+				cellKey(UNASSIGNED, UNASSIGNED, UNASSIGNED, 'v1.0.md'),
 				cellKey(UNASSIGNED, UNASSIGNED, UNASSIGNED, UNASSIGNED),
 			].sort(),
 		);
@@ -133,17 +140,17 @@ describe('pipeline — fixture board end to end (SC-002, SC-003)', () => {
 		}
 		expect(total).toBe(8);
 
-		// Header links resolve by hierarchy-note key (FR-007).
-		expect(model.headerLinks.size).toBe(6);
-		expect(model.headerLinks.get('epic:registration')).toBe('Registration.md');
-		expect(model.headerLinks.get('release:v1.0')).toBe('v1.0.md');
-		expect(model.headerLinks.get('task:sign up')).toBe('Sign up.md');
+		// Entry identity is the note targetPath (FR-007: headers resolve to notes).
+		expect(model.activities[0]?.activity.key).toBe('Onboarding.md');
+		expect(model.activities[0]?.tasks[0]?.task.key).toBe('Sign up.md');
+		expect(model.activities[0]?.tasks[0]?.epics[0]?.key).toBe('Registration.md');
+		expect(model.releases.map((r) => r.key)).toContain('v1.0.md');
 	});
 
 	it('keeps the duplicate S1 link as a separate entry in the same cell (FR-018)', () => {
 		const { model, entries } = runPipeline(loadFixtureApp(), 'board.md');
 		const cell = model.cells.get(
-			cellKey('onboarding', 'sign up', 'registration', 'v1.0'),
+			cellKey('Onboarding.md', 'Sign up.md', 'Registration.md', 'v1.0.md'),
 		);
 		// S1, S4 and the duplicate S1 all share the same cell.
 		expect(cell).toHaveLength(3);
@@ -177,7 +184,7 @@ describe('pipeline — missing attributes land in UNASSIGNED cells (FR-011)', ()
 		const { model, entries } = runPipeline(loadFixtureApp(), 'board.md');
 		const s2 = entries[1];
 		const cell = model.cells.get(
-			cellKey(UNASSIGNED, UNASSIGNED, UNASSIGNED, 'v1.0'),
+			cellKey(UNASSIGNED, UNASSIGNED, UNASSIGNED, 'v1.0.md'),
 		);
 		expect(cell?.some((e) => e.id === s2?.id)).toBe(true);
 		expect(s2?.attributes).toEqual({
@@ -192,7 +199,7 @@ describe('pipeline — missing attributes land in UNASSIGNED cells (FR-011)', ()
 		const { model, entries } = runPipeline(loadFixtureApp(), 'board.md');
 		const s5 = entries[4];
 		const cell = model.cells.get(
-			cellKey('onboarding', 'sign up', 'login', UNASSIGNED),
+			cellKey('Onboarding.md', 'Sign up.md', 'Login.md', UNASSIGNED),
 		);
 		expect(cell).toHaveLength(1);
 		expect(cell?.[0]?.id).toBe(s5?.id);
@@ -203,7 +210,7 @@ describe('pipeline — missing attributes land in UNASSIGNED cells (FR-011)', ()
 		const { model, entries } = runPipeline(loadFixtureApp(), 'board.md');
 		const s6 = entries[5];
 		const cell = model.cells.get(
-			cellKey(UNASSIGNED, UNASSIGNED, UNASSIGNED, 'v1.0'),
+			cellKey(UNASSIGNED, UNASSIGNED, UNASSIGNED, 'v1.0.md'),
 		);
 		expect(cell?.some((e) => e.id === s6?.id)).toBe(true);
 		// The broken epic degrades to an inert label with no linkPath.
@@ -281,7 +288,12 @@ describe('pipeline — release rows derive from the release notes in body order 
 		});
 		const { model } = runPipeline(fixture, 'b.md');
 		// Body order: R2, R1. C lacks a release → Unassigned first.
-		expect(model.releases).toEqual([UNASSIGNED, 'R2', 'R1']);
+		// Keys are the release notes' targetPaths.
+		expect(model.releases.map((r) => r.key)).toEqual([
+			UNASSIGNED,
+			'R2.md',
+			'R1.md',
+		]);
 	});
 });
 
@@ -309,13 +321,13 @@ describe('pipeline — hierarchy drives the structure (FR-004/FR-005)', () => {
 		const { model } = runPipeline(fixture, 'b.md');
 		// The broken-chain epic contributes no own column and cannot host
 		// its story; the healthy epic renders as a normal column.
-		const allTaskEpics = model.activities.flatMap((a) =>
-			a.tasks.flatMap((t) => t.epics),
+		const allTaskEpicLabels = model.activities.flatMap((a) =>
+			a.tasks.flatMap((t) => t.epics.map((e) => e.label)),
 		);
-		expect(allTaskEpics).toContain('Healthy epic');
-		expect(allTaskEpics).toContain('Broken epic'); // trailing unassigned column
+		expect(allTaskEpicLabels).toContain('Healthy epic');
+		expect(allTaskEpicLabels).toContain('Broken epic'); // trailing unassigned column
 		// S1 is keyed by the healthy epic's chain.
-		expect(model.activities[0]?.activity).toBe('Activity');
+		expect(model.activities[0]?.activity.label).toBe('Activity');
 	});
 });
 

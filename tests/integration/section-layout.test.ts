@@ -36,7 +36,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { parseBoardEntries } from '../../src/obsidian/board-parser';
 import { buildGridModel } from '../../src/domain/board-model';
-import { loadFixtureApp } from '../helpers/fixture-app';
+import { loadFixtureApp, buildAppFromContents } from '../helpers/fixture-app';
 import { patchHTMLElement } from '../helpers/dom-patch';
 import { BoardRenderer } from '../../src/ui/board-renderer';
 import { UNASSIGNED, cellKey } from '../../src/domain/types';
@@ -139,7 +139,7 @@ describe('T002 — section-based DOM structure (R-17, R-18, R-19, R-22)', () => 
 	it('renders the UNASSIGNED release row as the FIRST section', () => {
 		const model = buildFixtureModel();
 		// The fixture board has an UNASSIGNED release row (S3/S6).
-		expect(model.releases).toContain(UNASSIGNED);
+		expect(model.releases.map((r) => r.key)).toContain(UNASSIGNED);
 		const container = renderModel(model);
 		const sections = Array.from(
 			container.querySelectorAll('section.usm-release'),
@@ -166,14 +166,20 @@ describe('T002 — section-based DOM structure (R-17, R-18, R-19, R-22)', () => 
 		};
 		// Synthetic model: one Epic column, two release rows — 'R-empty' has
 		// no stories (unreachable from the real domain model, which derives
-		// release rows from stories; release mechanics are deferred).
+		// release rows from stories; release mechanics are deferred). Keys
+		// are note identity paths, labels the display titles.
 		const model: GridModel = {
 			activities: [
-				{ activity: 'A1', tasks: [{ task: 'T1', epics: ['E1'] }] },
+				{
+					activity: { label: 'A1', key: 'a1' },
+					tasks: [{ task: { label: 'T1', key: 't1' }, epics: [{ label: 'E1', key: 'e1' }] }],
+				},
 			],
-			releases: ['R1', 'R-empty'],
+			releases: [
+				{ label: 'R1', key: 'r1' },
+				{ label: 'R-empty', key: 'r-empty' },
+			],
 			cells: new Map([[cellKey('a1', 't1', 'e1', 'r1'), [entry]]]),
-			headerLinks: new Map(),
 			unassigned: {
 				activity: false,
 				task: false,
@@ -328,5 +334,51 @@ describe('T012 — reserved DOM for future features (FR-034, R-21)', () => {
 			new MouseEvent('mousedown', { bubbles: true }),
 		);
 		expect(snapshot(card!)).toBe(before);
+	});
+});
+
+/**
+ * Per-note object identity (refinement T021a, data-model E-03/E-06):
+ * two epic notes sharing the display title "Untitled" are distinct
+ * objects — the renderer draws two leaf columns and each story card set
+ * belongs to exactly one column (bug #9: same-title columns used to
+ * share one cell key, so both stories rendered in both columns).
+ */
+describe('T021a — duplicate-title epic columns render separate card sets', () => {
+	it('renders two same-title epic columns, each with only its own story', () => {
+		const fixture = buildAppFromContents({
+			'b.md': [
+				'---',
+				'usm-board: true',
+				'---',
+				'',
+				'- [[Activity]]',
+				'- [[Task]]',
+				'- [[Untitled]]',
+				'- [[Untitled 2]]',
+				'- [[S1]]',
+				'- [[S2]]',
+			].join('\n'),
+			'Activity.md': '---\nusm-object: activity\ntitle: Activity\n---\n',
+			'Task.md': '---\nusm-object: task\ntitle: Task\nactivity: "[[Activity]]"\n---\n',
+			'Untitled.md': '---\nusm-object: epic\ntitle: Untitled\ntask: "[[Task]]"\n---\n',
+			'Untitled 2.md': '---\nusm-object: epic\ntitle: Untitled\ntask: "[[Task]]"\n---\n',
+			'S1.md': '---\nepic: "[[Untitled]]"\n---\n',
+			'S2.md': '---\nepic: "[[Untitled 2]]"\n---\n',
+		});
+		const parsed = parseBoardEntries(fixture.app, fixture.file('b.md'));
+		const model = buildGridModel(parsed.stories, parsed.hierarchy);
+		const container = renderModel(model);
+		const columns = Array.from(
+			container.querySelectorAll<HTMLElement>('.usm-epic-column'),
+		);
+		expect(columns).toHaveLength(2);
+		const cardTitles = columns.map((column) =>
+			Array.from(
+				column.querySelectorAll('.usm-story-card-header'),
+			).map((el) => el.textContent ?? ''),
+		);
+		expect(cardTitles[0]).toEqual(['S1']);
+		expect(cardTitles[1]).toEqual(['S2']);
 	});
 });

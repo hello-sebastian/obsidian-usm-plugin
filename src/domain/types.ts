@@ -20,9 +20,13 @@
 export const UNASSIGNED = '__usm_unassigned__';
 
 /**
- * Normalize a hierarchy value to its grouping key. Values are compared
- * case-insensitively so that e.g. `Login` and `login` group together. A
- * missing/empty value maps to the reserved {@link UNASSIGNED} key.
+ * Normalize a hierarchy text value to a display-hint key. The
+ * case-insensitive grouping (e.g. `Login` and `login` grouping together)
+ * describes the 001 text-value semantics; grid object identity is
+ * path-based ({@link LabelledNote}.key = note targetPath), never this
+ * normalized text — two notes whose titles differ only in case are
+ * distinct objects (data-model E-06). A missing/empty value maps to the
+ * reserved {@link UNASSIGNED} key.
  */
 export function normalizeKey(value: string | null | undefined): string {
 	if (value === null || value === undefined) {
@@ -38,7 +42,8 @@ export function normalizeKey(value: string | null | undefined): string {
 /**
  * Build the composite key for a grid cell:
  * `${activityKey}::${taskKey}::${epicKey}::${releaseKey}`.
- * Missing levels use the reserved UNASSIGNED key.
+ * The components are note identity keys — the resolved note targetPath,
+ * or the reserved UNASSIGNED sentinel for missing levels.
  */
 export function cellKey(
 	activityKey: string,
@@ -46,6 +51,7 @@ export function cellKey(
 	epicKey: string,
 	releaseKey: string,
 ): string {
+	// shortcut: composite key uses '::' as separator — a vault path containing '::' would shift cell-key components; hardening needs a contract change (001 data model), revisit only if real paths collide.
 	return `${activityKey}::${taskKey}::${epicKey}::${releaseKey}`;
 }
 
@@ -127,7 +133,10 @@ export interface HierarchyNoteEntry {
 	targetPath: string;
 	/** Resolved title (cascade: title → first alias → file name). */
 	title: string;
-	/** Normalized title key. */
+	/**
+	 * Normalized title kept as a DISPLAY hint only — NOT object identity;
+	 * identity is {@link targetPath} (data-model E-03/E-06).
+	 */
 	key: string;
 	/** Resolved path of the parent note, or `null` for top-level/unknown. */
 	parentPath: string | null;
@@ -149,23 +158,38 @@ export interface BoardLinkEntry {
 }
 
 /**
+ * A grid entry that carries both the display label and the object
+ * identity of a hierarchy note: `label` is the display title (or the
+ * UNASSIGNED sentinel label), `key` is the note's targetPath (or the
+ * UNASSIGNED sentinel for the sentinel row/column). Identity is the
+ * path, never the label — two notes sharing a display title are
+ * distinct entries (data-model E-03/E-06).
+ */
+export interface LabelledNote {
+	/** Display title (or the UNASSIGNED sentinel label). */
+	label: string;
+	/** Note targetPath (or the UNASSIGNED sentinel key). */
+	key: string;
+}
+
+/**
  * One Task (second-level column group) inside an Activity group.
- * `epics` are the leaf column labels, in body order.
+ * `epics` are the leaf column entries, in body order.
  */
 export interface TaskGroup {
-	/** Task label (or the UNASSIGNED sentinel). */
-	task: string;
-	/** Epic labels (or the UNASSIGNED sentinel), ordered by body order. */
-	epics: string[];
+	/** Task entry: display label + note path identity (or UNASSIGNED). */
+	task: LabelledNote;
+	/** Epic entries (or the UNASSIGNED sentinel), ordered by body order. */
+	epics: LabelledNote[];
 }
 
 /**
  * Top-level column group (Activity). `tasks` are ordered by first
- * appearance in the body (consecutive grouping).
+ * appearance in the body (consecutive grouping by note path).
  */
 export interface ColumnGroup {
-	/** Activity label (or the UNASSIGNED sentinel). */
-	activity: string;
+	/** Activity entry: display label + note path identity (or UNASSIGNED). */
+	activity: LabelledNote;
 	/** Nested Task level, in body order. */
 	tasks: TaskGroup[];
 }
@@ -178,19 +202,15 @@ export interface GridModel {
 	/** Column hierarchy, ordered by epic body order (consecutive grouping). */
 	activities: ColumnGroup[];
 	/**
-	 * Release row labels in body order (release notes), with the
-	 * UNASSIGNED release row first when any story lacks a release.
+	 * Release rows in body order — one entry per release note (no title
+	 * dedup), with the UNASSIGNED row first when any story lacks a
+	 * release.
 	 */
-	releases: string[];
+	releases: LabelledNote[];
 	/**
 	 * Cell contents keyed by `${activityKey}::${taskKey}::${epicKey}::${releaseKey}`.
 	 */
 	cells: Map<string, StoryEntry[]>;
-	/**
-	 * Link paths for header values that are wikilinks. Keyed by
-	 * `${level}:${normalizedKey}` where level is activity|task|epic|release.
-	 */
-	headerLinks: Map<string, string>;
 	/** Per-level flags: does an Unassigned section exist at that level? */
 	unassigned: {
 		activity: boolean;

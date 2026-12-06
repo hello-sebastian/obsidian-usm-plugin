@@ -91,7 +91,11 @@ export function resolveHierarchyCascade(opts: {
 export interface StoryNoteSpec {
 	/** Card title — written into the `story` frontmatter slot. */
 	title: string;
-	/** Parent context relations (hierarchy note titles); omitted when empty. */
+	/**
+	 * Parent context relations — the target notes' link targets (file
+	 * basenames), never their display titles: wikilink resolution is
+	 * filename/alias-based. Omitted when empty.
+	 */
 	activity?: string | null;
 	task?: string | null;
 	epic?: string | null;
@@ -125,8 +129,10 @@ export interface HierarchyNoteSpec {
 	/** Card title — written into the `title` frontmatter slot. */
 	title: string;
 	/**
-	 * Parent note title: `activity` for a task, `task` for an epic.
-	 * Ignored for top-level types (release/activity).
+	 * Parent link target (file basename) — written as the `activity`
+	 * relation for a task, the `task` relation for an epic. Never a display
+	 * title: wikilink resolution is filename/alias-based. Ignored for
+	 * top-level types (release/activity).
 	 */
 	parent?: string | null;
 }

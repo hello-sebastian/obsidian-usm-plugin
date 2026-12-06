@@ -18,17 +18,24 @@ import type {
 	ColumnGroup,
 	GridModel,
 	HierarchyNoteEntry,
+	LabelledNote,
 	StoryEntry,
 	TaskGroup,
 } from './types';
-import { UNASSIGNED, cellKey, normalizeKey } from './types';
+import { UNASSIGNED, cellKey } from './types';
 
 function labelOf(note: HierarchyNoteEntry | null): string {
 	return note === null ? UNASSIGNED : note.title;
 }
 
+/** Note identity key: the resolved targetPath (null → UNASSIGNED). */
 function keyOf(note: HierarchyNoteEntry | null): string {
-	return note === null ? UNASSIGNED : note.key;
+	return note === null ? UNASSIGNED : note.targetPath;
+}
+
+/** Label + identity key of a note (null → the UNASSIGNED sentinel). */
+function entryOf(note: HierarchyNoteEntry | null): LabelledNote {
+	return { label: labelOf(note), key: keyOf(note) };
 }
 
 /** Build the chain of one epic note: activity → task → epic (by path). */
@@ -70,7 +77,6 @@ export function buildGridModel(
 		byPath.set(note.targetPath, note);
 	}
 
-	const headerLinks = new Map<string, string>();
 	const seen = new Set<string>();
 	const epicNotes: HierarchyNoteEntry[] = [];
 	const releaseNotes: HierarchyNoteEntry[] = [];
@@ -79,7 +85,6 @@ export function buildGridModel(
 			continue;
 		}
 		seen.add(note.targetPath);
-		headerLinks.set(`${note.kind}:${note.key}`, note.targetPath);
 		if (note.kind === 'epic') {
 			epicNotes.push(note);
 		} else if (note.kind === 'release') {
@@ -92,38 +97,43 @@ export function buildGridModel(
 	for (const note of releaseNotes) {
 		releaseByPath.set(note.targetPath, note);
 	}
-	const releaseRowLabel = (story: StoryEntry): string | null => {
+	/** The release row key of a story: the release note's targetPath, or
+	 *  null when the story has no release / it does not resolve. */
+	const releaseRowKey = (story: StoryEntry): string | null => {
 		const linkPath = story.attributes.release?.linkPath;
 		if (linkPath === null || linkPath === undefined) {
 			return null;
 		}
 		const note = releaseByPath.get(linkPath);
-		return note === undefined ? null : note.title;
+		return note === undefined ? null : note.targetPath;
 	};
-	const anyUnassignedRelease = stories.some((s) => releaseRowLabel(s) === null);
-	const releases: string[] = [];
+	const anyUnassignedRelease = stories.some((s) => releaseRowKey(s) === null);
+	const releases: LabelledNote[] = [];
 	if (anyUnassignedRelease) {
-		releases.push(UNASSIGNED);
+		releases.push({ label: UNASSIGNED, key: UNASSIGNED });
 	}
+	// One row per release note in body order — no title dedup: two notes
+	// sharing a display title are distinct rows (identity is the path).
 	for (const note of releaseNotes) {
-		if (!releases.includes(note.title)) {
-			releases.push(note.title);
-		}
+		releases.push({ label: note.title, key: note.targetPath });
 	}
 
 	// --- Column groups: epic notes in body order, consecutive-grouped ---
 	// A broken-chain epic (missing task/activity parent) is not placed in its
 	// own column — it joins the trailing Unassigned epic column.
 	const activities: ColumnGroup[] = [];
-	const unassignedEpicLabels: string[] = [];
+	const unassignedEpicLabels: LabelledNote[] = [];
 	let currentActivityKey: string | null = null;
 	let currentTaskKey: string | null = null;
 
 	for (const epic of epicNotes) {
 		const chain = chainOf(epic, byPath);
 		if (!chainHealthy(chain)) {
-			if (!unassignedEpicLabels.includes(epic.title)) {
-				unassignedEpicLabels.push(epic.title);
+			if (!unassignedEpicLabels.some((l) => l.key === epic.targetPath)) {
+				unassignedEpicLabels.push({
+					label: epic.title,
+					key: epic.targetPath,
+				});
 			}
 			continue;
 		}
@@ -140,13 +150,22 @@ export function buildGridModel(
 			currentTaskKey === taskKey &&
 			lastTask !== undefined
 		) {
-			lastTask.epics.push(chain.epic.title);
+			lastTask.epics.push({
+				label: chain.epic.title,
+				key: chain.epic.targetPath,
+			});
 		} else {
-			const newTask: TaskGroup = { task: labelOf(chain.task), epics: [chain.epic.title] };
+			const newTask: TaskGroup = {
+				task: entryOf(chain.task),
+				epics: [{ label: chain.epic.title, key: chain.epic.targetPath }],
+			};
 			if (lastActivity !== undefined && currentActivityKey === activityKey) {
 				lastActivity.tasks.push(newTask);
 			} else {
-				activities.push({ activity: labelOf(chain.activity), tasks: [newTask] });
+				activities.push({
+					activity: entryOf(chain.activity),
+					tasks: [newTask],
+				});
 			}
 		}
 		currentActivityKey = activityKey;
@@ -201,20 +220,19 @@ export function buildGridModel(
 		if (!chainBroken && !mismatch) {
 			activityKey = keyOf(chain.activity);
 			taskKey = keyOf(chain.task);
-			epicKey = chain.epic.key;
+			epicKey = chain.epic.targetPath;
 		} else if (!chainBroken) {
 			// Chain healthy but stored relations mismatch: the story renders in the
 			// fully-Unassigned epic column.
 			epicKey = UNASSIGNED;
 		} else if (epic !== null) {
 			// The epic note resolves but its own chain is broken: the epic renders
-			// in the trailing Unassigned epic column, keyed by its own key so the
+			// in the trailing Unassigned epic column, keyed by its own path so the
 			// column exists.
-			epicKey = epic.key;
+			epicKey = epic.targetPath;
 		}
 
-		const releaseLabel = releaseRowLabel(story);
-		const releaseKey = releaseLabel === null ? UNASSIGNED : normalizeKey(releaseLabel);
+		const releaseKey = releaseRowKey(story) ?? UNASSIGNED;
 
 		const key = cellKey(activityKey, taskKey, epicKey, releaseKey);
 		const bucket = cells.get(key);
@@ -242,12 +260,12 @@ export function buildGridModel(
 	// --- Trailing Unassigned epic column ---
 	if (unassignedEpicLabels.length > 0 || hasGhostEpicCell) {
 		const unassignedEpics = [...unassignedEpicLabels];
-		if (hasGhostEpicCell && !unassignedEpics.includes(UNASSIGNED)) {
-			unassignedEpics.push(UNASSIGNED);
+		if (hasGhostEpicCell && !unassignedEpics.some((l) => l.key === UNASSIGNED)) {
+			unassignedEpics.push({ label: UNASSIGNED, key: UNASSIGNED });
 		}
 		activities.push({
-			activity: UNASSIGNED,
-			tasks: [{ task: UNASSIGNED, epics: unassignedEpics }],
+			activity: { label: UNASSIGNED, key: UNASSIGNED },
+			tasks: [{ task: { label: UNASSIGNED, key: UNASSIGNED }, epics: unassignedEpics }],
 		});
 	}
 
@@ -255,7 +273,6 @@ export function buildGridModel(
 		activities,
 		releases,
 		cells,
-		headerLinks,
 		unassigned,
 	};
 }

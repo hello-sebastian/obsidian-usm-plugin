@@ -250,8 +250,8 @@ async function setupView(
 const cardCount = (view: BoardView): number =>
 	view.contentEl.querySelectorAll('.usm-story-card').length;
 
-/** True when the story sits in a cell whose release key is `releaseKey`. */
-const storyInCell = (view: BoardView, releaseKey: string): boolean => {
+/** True when the story sits in a cell whose release note path is `releasePath`. */
+const storyInCell = (view: BoardView, releasePath: string): boolean => {
 	const model = view.getModel();
 	if (model === null) {
 		return false;
@@ -259,7 +259,7 @@ const storyInCell = (view: BoardView, releaseKey: string): boolean => {
 	for (const [key, entries] of model.cells) {
 		const parts = key.split('::');
 		if (
-			parts[3] === releaseKey &&
+			parts[3] === releasePath &&
 			entries.some((entry) => entry.targetPath === STORY)
 		) {
 			return true;
@@ -288,18 +288,18 @@ describe('T019 — event-driven live updates (FR-013, SC-005)', () => {
 		const { view, vault } = await setupView();
 		expect(view.getModel()).not.toBeNull();
 		expect(cardCount(view)).toBe(1);
-		expect(storyInCell(view, 'r1')).toBe(true);
+		expect(storyInCell(view, 'R1.md')).toBe(true);
 
 		// Edit the story's release in the Markdown source.
 		vault.modify(STORY, storyContent('R2'));
 		vault.fire('changed', vault.file(STORY));
 
 		// Not yet — the update is debounced.
-		expect(storyInCell(view, 'r2')).toBe(false);
+		expect(storyInCell(view, 'R2.md')).toBe(false);
 
 		vi.advanceTimersByTime(250);
-		expect(storyInCell(view, 'r2')).toBe(true);
-		expect(storyInCell(view, 'r1')).toBe(false);
+		expect(storyInCell(view, 'R2.md')).toBe(true);
+		expect(storyInCell(view, 'R1.md')).toBe(false);
 	});
 
 	it('re-renders the map when the board file itself changes', async () => {
@@ -340,7 +340,7 @@ describe('T019 — event-driven live updates (FR-013, SC-005)', () => {
 		vi.advanceTimersByTime(250);
 		expect(renderSpy).toHaveBeenCalledTimes(1);
 		// The final state reflects the last edit.
-		expect(storyInCell(view, 'r5')).toBe(true);
+		expect(storyInCell(view, 'R5.md')).toBe(true);
 	});
 
 	it('does not re-render when the map is not displayed', async () => {
@@ -365,7 +365,7 @@ describe('T019 — event-driven live updates (FR-013, SC-005)', () => {
 
 		// The debounce delay (250ms) is far below the 2s requirement.
 		vi.advanceTimersByTime(250);
-		expect(storyInCell(view, 'r2')).toBe(true);
+		expect(storyInCell(view, 'R2.md')).toBe(true);
 		expect(250).toBeLessThan(2000);
 	});
 });
@@ -380,7 +380,7 @@ describe('T049 — read-only enforcement (FR-015, FR-017, FR-028, SC-004)', () =
 		vi.advanceTimersByTime(250);
 
 		expect(vault.writeSpy).not.toHaveBeenCalled();
-		expect(storyInCell(view, 'r2')).toBe(true);
+		expect(storyInCell(view, 'R2.md')).toBe(true);
 	});
 
 	it('suppresses the native context menu on the map container', async () => {

@@ -221,6 +221,7 @@ One module owns all formatting and ordering of the board file's content: it arra
 - Drag & drop at the very first/last row of releases — the release highlights the first/last slot, auto-scrolls at the viewport edges, and the drop inserts or cancels accordingly.
 - Double-click on an inline-edit field — the debounce must distinguish a double-click on the object from a single click on a card, so click-to-edit and double-click-to-rename do not fire simultaneously.
 - The name of a duplicate collides with an existing name — a fresh numeric suffix (n+1) is used; collisions never overwrite.
+- Two hierarchy notes share the same display title (e.g. two notes both titled `Untitled`, or titles differing only in case): they are distinct objects — each occupies its own release row / epic column, and stories, drops, adds, renames, duplicates, and deletes always act on the exact note targeted, never on every note with a matching title. Identity is the resolved note path, never the display title.
 - An object whose file is deleted externally (outside the plugin) — the link is retained and the card renders as broken; the board never crashes.
 - User notes in the board file body outside the link structure — never modified, re-ordered, or deleted by the formatting module.
 - Unassigned states (story with no release, activity/task/epic/release without a parent) keep the existing "Unassigned" rendering.

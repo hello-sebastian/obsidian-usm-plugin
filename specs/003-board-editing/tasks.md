@@ -119,6 +119,16 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 
 ---
 
+## Phase 7b: Refinement — per-note object identity (manual-test fix)
+
+**Goal**: Two hierarchy notes that share a display title (e.g. two `Untitled` notes, or titles differing only in case) are distinct objects: each renders its own release row / epic column, and every story placement, drop target, add target, rename, duplicate, and delete acts on exactly the note it targets. Object identity is the resolved note path (`targetPath`); display titles are labels only.
+
+**Independent Test**: Add two epic notes titled `Untitled` (different files) and link both to the board; add one story to each via its column's **Add story** button; verify each story renders only under its own epic column. Add two releases titled `Untitled`; verify each story assigned to one renders in that release's own row and both rows appear.
+
+- [X] T021a [refinement] Fix object identity across the grid pipeline — identity by `targetPath`, labels for display: src/domain/types.ts (LabelledNote entries for activities/tasks/epics/releases; headerLinks removed), src/domain/board-model.ts (rows/columns/cells keyed by note path; no title dedup), src/ui/board-renderer.ts (EpicColumnInfo keys are paths; drag/add/header-link wiring uses the entry path), src/obsidian/board-view.ts (drop/add target matching by `targetPath`); repro tests first per constitution Principle III (data-model E-03/E-06)
+
+---
+
 ## Phase 8: User Story 6 - Delete with children-confirmation (Priority: P2)
 
 **Goal**: Delete via the context menu — stories proceed directly (delete note via `app.fileManager.trashFile`, remove the link, no dialog); objects with children (Epic/Task/Activity/Release) show the children-confirmation dialog (Delete with contents / Delete but keep contents / Cancel) via src/ui/dialogs.ts.
