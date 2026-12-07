@@ -11,5 +11,6 @@ hooks:
 installed:
 - assess
 - bug
+- refine
 settings:
   auto_execute_hooks: true
