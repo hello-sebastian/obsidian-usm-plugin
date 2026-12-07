@@ -49,7 +49,7 @@ import {
 	type ContextMenuTarget,
 } from '../ui/context-menu';
 import { openInSplitView } from '../ui/split-view';
-import { registerSpacePanning } from '../ui/panning';
+import { registerSpacePanning, type SpacePanHandle } from '../ui/panning';
 import type { AddStoryInfo } from '../ui/board-renderer';
 import {
 	readBoardConfig,
@@ -145,8 +145,11 @@ export class BoardView extends FileView {
 	/** The map container element (present only while the map is rendered). */
 	private mapContainerEl: HTMLElement | null = null;
 
-	/** Clears the Space-pan body cursor classes on unload (T027). */
-	private panDisposer: (() => void) | null = null;
+	/**
+	 * The Space-pan handle: dispose on unload (T027) + the pan-state query
+	 * guarding board actions while panning (T034, FR-070).
+	 */
+	private pan: SpacePanHandle | null = null;
 
 	/** The last built grid model (used by the renderer / debug panel). */
 	private model: GridModel | null = null;
@@ -198,7 +201,7 @@ export class BoardView extends FileView {
 		// T027 (US10, R-14): Space-panning. The listeners live for the view's
 		// lifetime (component lifecycle cleanup); the scroll container is
 		// looked up lazily because every re-render replaces it.
-		this.panDisposer = registerSpacePanning(
+		this.pan = registerSpacePanning(
 			(target, type, listener, options) => {
 				// The lifecycle registrar is overloaded per target/event pair;
 				// the module registers a fixed generic set (cast at this
@@ -306,8 +309,8 @@ export class BoardView extends FileView {
 		this.model = null;
 		this.relevantPaths = new Set();
 		this.viewSwitchActionEl = null;
-		this.panDisposer?.();
-		this.panDisposer = null;
+		this.pan?.dispose();
+		this.pan = null;
 		await super.onClose();
 	}
 
@@ -425,6 +428,15 @@ export class BoardView extends FileView {
 		// single implementation (research R-01).
 		const openLink = (linkPath: string): void => {
 			if (this.file === null) {
+				return;
+			}
+			// T034 (FR-070): while Space-pan is active the board is a pan
+			// surface — an action that reaches this entry point anyway (the
+			// capture suppression missed it: a re-render detached the target,
+			// or the double-click gate's deferred single-click fires mid-pan)
+			// must not open the note. Checked at action time: releasing Space
+			// (FR-061) lets it through again.
+			if (this.pan !== null && this.pan.isPanning()) {
 				return;
 			}
 			this.handleObjectEdit(linkPath);

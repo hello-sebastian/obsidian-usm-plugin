@@ -5,11 +5,18 @@
  * The listeners are global (Space can be pressed anywhere in the window)
  * but pan mode only engages over the board container, which is looked up
  * lazily — every re-render replaces it. While Space is held the board is
- * a pan surface, not a click target: pointerdown, clicks and native
- * drags that start on it are handled/suppressed at the document capture
- * phase, before the card handlers run (a card's own pointerdown would
- * otherwise start a story drag alongside the pan). The same capture
- * suppression pattern is used by the drag module for its click guard.
+ * a pan surface, not a click target: pointerdown, clicks, native drags
+ * and context menus that start on it are handled/suppressed at the
+ * document capture phase, before the card handlers run (a card's own
+ * pointerdown would otherwise start a story drag alongside the pan). The
+ * same capture suppression pattern is used by the drag module for its
+ * click guard.
+ *
+ * Capture suppression is not the whole story (T034, FR-070): a click can
+ * reach a handler anyway — a re-render detaching the suppression target,
+ * or the double-click gate's deferred single-click firing while Space is
+ * still held. The view's action entry points therefore also consult
+ * {@link SpacePanHandle.isPanning} at action time.
  *
  * The cursor classes (`usm-pan-active` / `usm-pan-dragging` on the body)
  * are the pre-placed styles.css rules (Phase 2); they carry `!important`
@@ -40,10 +47,22 @@ interface PanDrag {
 	scrollTop: number;
 }
 
+/**
+ * What {@link registerSpacePanning} hands back: the teardown (view unload)
+ * and the pan-state query (T034, FR-070) that board actions consult at
+ * action time.
+ */
+export interface SpacePanHandle {
+	/** Release everything Space-pan owns — call from the view's onClose. */
+	dispose: () => void;
+	/** True while Space is held and pan mode is engaged. */
+	isPanning: () => boolean;
+}
+
 export function registerSpacePanning(
 	register: DomRegistrar,
 	getContainer: () => HTMLElement | null,
-): () => void {
+): SpacePanHandle {
 	let spaceHeld = false;
 	let drag: PanDrag | null = null;
 
@@ -163,8 +182,9 @@ export function registerSpacePanning(
 	register(document, 'pointerup', endDrag);
 	register(document, 'pointercancel', endDrag);
 
-	// While Space is held the board is a pan surface: clicks and native
-	// drags that start on it are swallowed before their handlers run.
+	// While Space is held the board is a pan surface: clicks, native drags
+	// and context menus that start on it are swallowed before their handlers
+	// run (T034, FR-070 adds contextmenu to the set).
 	const suppress = (evt: Event): void => {
 		if (!spaceHeld) {
 			return;
@@ -182,9 +202,10 @@ export function registerSpacePanning(
 	};
 	register(document, 'click', suppress, true);
 	register(document, 'dragstart', suppress, true);
+	register(document, 'contextmenu', suppress, true);
 
 	// The lifecycle removes the listeners on unload, not the body cursor
 	// classes: the view calls this disposer from onClose so a mid-hold
 	// unload cannot leave a stuck grab cursor app-wide.
-	return endPan;
+	return { dispose: endPan, isPanning: () => spaceHeld };
 }

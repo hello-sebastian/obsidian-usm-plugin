@@ -198,7 +198,7 @@ describe('registerSpacePanning (T027, US10)', () => {
 
 	it('the disposer clears the body cursor classes (view unload mid-hold)', () => {
 		captured = [];
-		const dispose = registerSpacePanning(register, () => container);
+		const { dispose } = registerSpacePanning(register, () => container);
 		fire('keydown', { key: ' ' });
 		expect(document.body.classList.contains('usm-pan-active')).toBe(true);
 		dispose();
@@ -254,5 +254,29 @@ describe('registerSpacePanning (T027, US10)', () => {
 	it('keyup without a held Space is a harmless no-op', () => {
 		fire('keyup', { key: ' ' });
 		expect(document.body.classList.contains('usm-pan-active')).toBe(false);
+	});
+
+	it('isPanning() tracks the Space hold (T034, FR-070)', () => {
+		captured = [];
+		const pan = registerSpacePanning(register, () => container);
+		expect(pan.isPanning()).toBe(false);
+		fire('keydown', { key: ' ' });
+		expect(pan.isPanning()).toBe(true);
+		fire('keyup', { key: ' ' });
+		expect(pan.isPanning()).toBe(false);
+	});
+
+	it('suppresses the context menu while Space is held (FR-070)', () => {
+		fire('keydown', { key: ' ' });
+		fire('contextmenu', { target: container });
+		expect(lastEvent.prevented).toBe(true);
+		expect(lastEvent.stopped).toBe(true);
+		// Outside the board: normal behavior.
+		fire('contextmenu', { target: document.body });
+		expect(lastEvent.stopped).toBe(false);
+		// After release: menus pass through.
+		fire('keyup', { key: ' ' });
+		fire('contextmenu', { target: container });
+		expect(lastEvent.stopped).toBe(false);
 	});
 });

@@ -90,10 +90,12 @@ usm-view: map
 1. Create a blank board note (flag + empty body).
 2. **Expected**: the "+ Add release" button renders at the first Release position; after adding one, the button moves below the last release (and "+ Add activity"/"+ Add task"/"+ Add epic" render at the first-position of their level when empty).
 
-### Q10 — Space panning (User Story 10, FR-059–061)
+### Q10 — Space panning (User Story 10, FR-059–061, FR-070)
 
 1. Hold Space; drag the board.
 2. **Expected**: cursor changes to a grab cursor and the board pans on both axes; releasing Space restores the cursor. Space/Backspace are inactive while inline editing is active.
+3. While still holding Space (mid-pan), left-click a story card and a hierarchy header; then right-click an object.
+4. **Expected**: only the panning runs — no note opens in the split view, no context menu appears (FR-070); after releasing Space, a click opens the note normally.
 
 ### Q11 — Board-file formatting preserves user notes (User Story 11, FR-062–066, SC-005)
 

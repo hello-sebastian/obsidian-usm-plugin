@@ -196,6 +196,7 @@ The user holds Space and drags; the cursor changes to a grab cursor and the boar
 1. **Given** the board, **When** the user holds Space, **Then** the cursor changes to a grab cursor.
 2. **Given** the grab cursor, **When** the user drags, **Then** the board scrolls in both axes.
 3. **Given** panning is active, **When** the user releases Space, **Then** panning stops.
+4. **Given** pan mode is active (Space held), **When** the user left-clicks a story card or a hierarchy header — or right-clicks an object — **Then** only the panning runs: no note opens, no context menu appears; after releasing Space, clicks work again.
 
 ---
 
@@ -340,6 +341,10 @@ One module owns all formatting and ordering of the board file's content: it arra
 **Column surface (FR-069)**
 
 - **FR-069**: Every epic-column container fills the full height of its release row — the height of the tallest column in the row (Figma "Task Column") — while the "+ Add story" button remains directly below the last card; the space below the button belongs to the column surface, never pinning the button to the column bottom.
+
+**Pan-mode isolation (FR-070)**
+
+- **FR-070**: While pan mode is active (Space held), panning MUST be the only board interaction: clicking a board element during panning MUST NOT open its note or show its context menu — the check happens when the action fires, so an action armed before or during the gesture (the double-click gate's deferred single-click) is suppressed while Space is held and runs again after release (FR-061).
 
 ### Key Entities
 

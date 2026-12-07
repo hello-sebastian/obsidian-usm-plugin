@@ -232,6 +232,16 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 
 ---
 
+## Phase 17: Refine — pan-mode interaction isolation (Priority: P3)
+
+**Purpose**: Approved `/speckit.refine` fix — while Space-panning was active, a left click on an interactive board element (story card, activity/task/epic header) also ran the element's action: the note opened in the split view while the board kept panning (the capture-phase click suppression did not hold in production). FR-070: while pan mode is active, panning is the only board interaction.
+
+- [x] T034 [US10] Pan-mode action isolation ([FR-070](spec.md)) — src/ui/panning.ts: `registerSpacePanning` returns `{ dispose, isPanning }` (the Space-hold state exposed as a predicate) and `contextmenu` joins the capture-phase suppression set; src/obsidian/board-view.ts: `openLink` no-ops while `isPanning()` — an action-time guard covering every click path into the split view (card click, header click, and the double-click gate's deferred single-click, which survives a re-render detaching the suppression target); tests: unit (return shape, `isPanning` lifecycle, contextmenu suppression) + integration `tests/integration/pan-mode-isolation.test.ts` (a card click during pan never opens the note; a gate-armed click is suppressed while Space is held and runs after release; a contextmenu during pan never reaches the card handler — capture-ordering catcher, red-proven by temporarily dropping the flag) — verification: tsc + targeted tests green; full suite 894/896 (the 2 failures pre-existing, proven by stash re-run); lint 0 errors; build OK; production confirmation via quickstart Q10 — PASSED 2026-12-07 on the test-vault CDP instance (`usm-e2e`, automatable leg): card + hierarchy-header clicks and right-click mid-pan open nothing, drag pans both axes, post-release clicks open normally (evidence `e2e/output/q10-pan-isolation.png`; add-level button not rendered on this board, add-story buttons (12) exercised mid-pan and inert — no note created; M10 live-interaction ledger entry awaits the user's judgment)
+
+**Checkpoint**: While Space is held, clicks on cards/headers open nothing and right-clicks show no menu; the board pans; after releasing Space, clicks open normally; the board file and drag/drop wiring are unaffected
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
@@ -245,6 +255,7 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 - **Polish (Phase 14)**: Depends on all desired user stories being complete
 - **Refine (Phase 15)**: Independent of Phase 14 — the empty-group rendering fix (FR-068) is offline-complete and commits separately
 - **Refine (Phase 16)**: Independent of Phase 14 — the full-height column surface fix (FR-069) is offline-complete and commits separately
+- **Refine (Phase 17)**: Independent of Phase 14 — the pan-mode isolation fix (FR-070) is offline-complete and commits separately
 
 ### User Story Dependencies
 
