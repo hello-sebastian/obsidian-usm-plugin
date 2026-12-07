@@ -47,9 +47,9 @@ the gitignored working copies.
 - [x] **M9** — Empty states offer add buttons (Q9, US9) _(mode: automatable)_
       Evidence: `e2e/output/M9-empty-board.png`; eval: empty board → 0 sections + "Add release" button; after two clicks → 2 release rows, 2 body links, button below the last row.
       Observation: PASS. Found + fixed a real bug: a board carrying release links but no epic columns rendered no release rows (renderer skipped `renderReleaseSections` when `epicColumns` was empty), so the first-added release never appeared. Fix: release sections now render without epic columns (`board-renderer.ts`); regression test added in `add-release-placement.test.ts` (RED→GREEN).
-- [ ] **M10** — Space panning (Q10, US10) _(mode: live interaction)_
-      Evidence: —
-      Observation: pending user interaction.
+- [x] **M10** — Space panning (Q10, US10) _(mode: live interaction)_
+      Evidence: user live gesture on the deployed test-vault instance (2026-12-07): "Działa, panning nie otwiera już edycji kart" — Space+drag+left-click on a story card pans without opening the card's note/editor; CDP leg evidence `e2e/output/q10-pan-isolation.png` (mid-pan clicks and right-clicks inert, both-axis drag, post-release click opens, 12 add-story buttons inert).
+      Observation: PASS — user-confirmed live. The same session produced refinement T035 (hover suppression during gestures, Phase 18); hover itself was the one visible gap at confirmation time.
 - [x] **M11** — Board-file formatting preserves user notes (Q11, US11) _(mode: live interaction; header + add/delete legs agent-run)_
       Evidence (agent leg): `e2e/output/M11-header-preserved.png`; eval `e2e/output/m11-header.mjs`: header inserted into the body right after the closing fence (above the link list) via `vault.process` → real add-story write → header present byte-for-byte (line 4, first link at line 7), new note + link created, board renders (12 cells).
       Observation: agent leg PASS. Move leg verified live: the user's M3 drags (~18 board writes: story reorder, story→other epic, epic→other task) left the `# M11 user header` line byte-identical at the top of the body. Delete leg verified the header survives the deletion write (see M6). Mobile confirmation noted for the E2E environment (T029).

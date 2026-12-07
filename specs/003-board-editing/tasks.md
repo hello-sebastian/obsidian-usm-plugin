@@ -242,6 +242,16 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 
 ---
 
+## Phase 18: Refine — unified gesture-surface hover suppression (Priority: P3)
+
+**Purpose**: User-requested refinement of FR-070 — during Space-panning the interactive board elements still showed hover styling, and a d&d drag left hover noise under the cursor. Unification decision (ponytail review): the pan and d&d suppression closures are NOT duplicated code (session-persistent vs one-shot self-removing, different gates and event sets; pan additionally needs the action-time guard because a gate-deferred click is a timer, not an event) and stay untouched as defense-in-depth; the unified seam is the CSS gesture-surface layer — both gestures already toggle body classes, and `usm-dragging` (set/cleared by the drag engine) previously had no CSS rule at all. One rule keyed on both classes zeroes hit-testing on the map's descendants, so no `:hover` state fires and no stray click/contextmenu lands on board elements while a gesture owns the pointer.
+
+- [x] T035 [US10] Gesture-surface hover suppression ([FR-070](spec.md)) — `styles.css`: single rule `body.usm-pan-active .usm-board-map *, body.usm-dragging .usm-board-map * { pointer-events: none; }`, scoped to descendants so the map container keeps pointer-events for the gesture's own pointerdown/scroll; safety verified: d&d move/up listeners live on document and slot detection is coordinate-based (no `elementFromPoint` anywhere in src), and the rule is added only once a gesture is active (pointerdown on sources fires before the class lands); test: CSS structural assertion in `tests/integration/pan-mode-isolation.test.ts` (both selectors present and descendant-scoped; regression guards against a bare-`*` pointer-events rule under either gesture class) — verification: tsc + targeted tests green; full suite 895/897 (the 2 failures pre-existing); lint 0 errors; build OK; production confirmation via quickstart Q10 steps 5-6
+
+**Checkpoint**: During Space-pan and during a d&d drag no hover styling appears on board elements and hover returns after the gesture; pan and drag still work; after release everything behaves as before
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

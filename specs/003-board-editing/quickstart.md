@@ -96,6 +96,8 @@ usm-view: map
 2. **Expected**: cursor changes to a grab cursor and the board pans on both axes; releasing Space restores the cursor. Space/Backspace are inactive while inline editing is active.
 3. While still holding Space (mid-pan), left-click a story card and a hierarchy header; then right-click an object.
 4. **Expected**: only the panning runs — no note opens in the split view, no context menu appears (FR-070); after releasing Space, a click opens the note normally.
+5. Hold Space and sweep the pointer over story cards and headers **without** clicking; then start a drag & drop drag and move the pointer over the board.
+6. **Expected**: no hover styling (card lift/shadow, header underline, revealed "+" buttons) appears on board elements during either gesture; hover states return after the gesture ends.
 
 ### Q11 — Board-file formatting preserves user notes (User Story 11, FR-062–066, SC-005)
 

@@ -703,6 +703,18 @@ body.usm-pan-active.usm-pan-dragging * {
 	cursor: grabbing !important;
 }
 
+/* Gesture surface (FR-070): while Space-panning or a d&d drag owns the
+board, its elements stop hit-testing — no :hover state fires and no stray
+click/contextmenu lands on them. Descendants only: the map container keeps
+pointer-events for the gesture's own pointerdown and scrolling (the drag
+engine listens for move/up on document, and slot detection is
+coordinate-based, so nothing else hits the board mid-gesture). Same body
+hooks as the cursor rules above; `usm-dragging` is set by the drag engine. */
+body.usm-pan-active .usm-board-map *,
+body.usm-dragging .usm-board-map * {
+	pointer-events: none;
+}
+
 /* NOTE (T011): no dedicated split-layout CSS. The side-by-side split
 layout (T009) is native Obsidian leaves — the board stays in the left
 pane and the native Markdown editor opens in the right pane — so

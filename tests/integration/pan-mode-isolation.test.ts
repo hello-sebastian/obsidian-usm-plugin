@@ -25,6 +25,9 @@ import {
 	mountBoardView,
 } from '../helpers/mock-board-vault';
 import { resetSplitViewState } from '../../src/ui/split-view';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const FIXTURE: Record<string, string> = {
 	'Board.md': ['---', 'usm-board: true', '---', '- [[Epic1]]', '- [[S1]]'].join(
@@ -154,5 +157,25 @@ describe('T034 — pan-mode interaction isolation (US10, FR-070)', () => {
 		);
 
 		(header as HTMLElement).removeEventListener('contextmenu', spy);
+	});
+
+	it('the gesture-surface CSS rule disables hit-testing for both board gestures', () => {
+		// FR-070 hover clause (T035): one mechanism for Space-pan and d&d —
+		// both body-class hooks zero hit-testing on the map's descendants,
+		// so no :hover state fires mid-gesture. The scoping is the point: a
+		// bare `body.usm-pan-active *` pointer-events rule would also zero
+		// the map container's own pointer-events and kill the gesture's
+		// pointerdown on the container.
+		const css = readFileSync(
+			join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'styles.css'),
+			'utf8',
+		);
+		expect(css).toMatch(
+			/body\.usm-pan-active \.usm-board-map \*,\s*body\.usm-dragging \.usm-board-map \* \{\s*pointer-events: none;/,
+		);
+		// Regression guards: the suppression must never leak onto a bare
+		// `*` selector under either gesture class.
+		expect(css).not.toMatch(/body\.usm-pan-active \* \{[^}]*pointer-events/);
+		expect(css).not.toMatch(/body\.usm-dragging \* \{[^}]*pointer-events/);
 	});
 });

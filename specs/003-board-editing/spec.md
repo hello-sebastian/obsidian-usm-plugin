@@ -197,6 +197,7 @@ The user holds Space and drags; the cursor changes to a grab cursor and the boar
 2. **Given** the grab cursor, **When** the user drags, **Then** the board scrolls in both axes.
 3. **Given** panning is active, **When** the user releases Space, **Then** panning stops.
 4. **Given** pan mode is active (Space held), **When** the user left-clicks a story card or a hierarchy header — or right-clicks an object — **Then** only the panning runs: no note opens, no context menu appears; after releasing Space, clicks work again.
+5. **Given** pan mode is active (Space held) or a drag & drop drag is in progress, **When** the pointer moves over a story card or hierarchy header, **Then** no hover styling appears on board elements; hover states return after the gesture ends.
 
 ---
 
@@ -344,7 +345,7 @@ One module owns all formatting and ordering of the board file's content: it arra
 
 **Pan-mode isolation (FR-070)**
 
-- **FR-070**: While pan mode is active (Space held), panning MUST be the only board interaction: clicking a board element during panning MUST NOT open its note or show its context menu — the check happens when the action fires, so an action armed before or during the gesture (the double-click gate's deferred single-click) is suppressed while Space is held and runs again after release (FR-061).
+- **FR-070**: While pan mode is active (Space held), panning MUST be the only board interaction: clicking a board element during panning MUST NOT open its note or show its context menu — the check happens when the action fires, so an action armed before or during the gesture (the double-click gate's deferred single-click) is suppressed while Space is held and runs again after release (FR-061). While a board gesture owns the pointer — Space-panning or an active drag & drop drag — hover states of board elements MUST NOT activate either: the board's elements stop hit-testing for the duration of the gesture and resume afterwards.
 
 ### Key Entities
 
