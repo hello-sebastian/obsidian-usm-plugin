@@ -258,6 +258,14 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 
 - [X] T036 [US7] Duplicate naming vs file-name uniqueness ([FR-045](spec.md), [E-10](data-model.md)) — `src/obsidian/board-view.ts`: `folderNoteTitles` → `folderNoteNames` (seed every sibling's title AND basename + the board file's own basename), `taken.add(sanitizeFileName(title))` in the planning loop, try/catch around the create pass trashing the `created` copies via `deleteNote` before re-throw; tests: two integration tests in `tests/integration/duplicate-flow.test.ts` (reproducer: epic with children titled "Untitled" in `Untitled.md`/`Untitled 2.md` copies onto `Epic 2`/`Untitled 3`/`Untitled 4`, board list intact, no console.error; refuse-path: child "A/B 1" whose sanitized name hits existing `AB 2.md` refuses and the copy made before refusal is trashed — both assert vault state + a console.error spy, not "no throw", since the error is swallowed at all six call sites) — verification: targeted 16/16 green (both new tests proven red on the old code for the predicted reasons); tsc + esbuild build OK; lint 0 errors (the two board-view warnings are pre-existing, lines 1139/1392); full suite 898/899 (the 1 failure is the pre-existing catalog-residue check, unrelated)
 
+- [X] T037 — Manual verification: duplicate-with-contents dodges title≠file-name collisions and refuses residual collisions without orphans
+  - Mode: automatable
+  - Skill: `usm-e2e` (environment preparation + ad-hoc inspection).
+  - Fixture: ad-hoc board `test-vault/Dup E2E.md` (deleted after the run; not a committed fixture) — epic `DupE2E Epic.md` with two stories titled "Dup Untitled" in `Dup Untitled.md`/`Dup Untitled 2.md`, and epic `DupE2E REpic.md` with a story titled "A/B 1" in `Dup Src.md` beside an existing `AB 2.md`.
+  - Checklist: update `specs/003-board-editing/checklists/manual-validation.md`, scenario M13 (status + evidence + one-line observation).
+  - Expected: the reproducer duplicate creates `Dup Epic 2`/`Dup Untitled 3`/`Dup Untitled 4` with the board list contiguous and originals untouched; the refuse duplicate refuses with "USM: duplicate name taken: AB 2" and leaves no orphan (T036, FR-045, E-10).
+  - Verification: run on the debuggable instance with build `a5dfe02` — both legs pass; evidence `e2e/output/M13-duplicate-title-vs-filename.png` + evals `e2e/output/m13-*.js`; fixtures hard-deleted, working tree back to its pre-run state.
+
 **Checkpoint**: Duplicating an object with contents whose child titles differ from their file names succeeds — copies land on free names, the board list stays intact, originals are untouched; a duplicate that cannot find a free name fails with an error, leaves no orphan copies, and never overwrites
 
 ---

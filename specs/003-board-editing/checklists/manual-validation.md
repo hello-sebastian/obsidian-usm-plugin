@@ -1,6 +1,6 @@
 # Manual Validation Checklist — Board Editing & Interactions
 
-**Feature**: `003-board-editing` | **Tasks**: T029
+**Feature**: `003-board-editing` | **Tasks**: T029, T037
 
 Quickstart scenarios Q1–Q12 ([quickstart.md](../quickstart.md)) run against the
 committed `test-vault/` fixture on the debuggable desktop instance, following
@@ -57,9 +57,13 @@ the gitignored working copies.
       Evidence: `e2e/output/M12-twin-identity.png` (twin release rows); evals: two epic headers "Twin" with distinct `data-usm-path` (`Twin A.md`/`Twin B.md`), Add-story relations `epic: "[[Twin A]]"`/`"[[Twin B]]"`, cards land in their own twin column; two release rows titled "Twin", each story card only in its own row.
       Observation: PASS — identity is the note path everywhere (columns, cells, relations, rows); duplicate titles never merge. Also fixed en route: `getDisplayText` crashed (`undefined.basename`) on a workspace-restored leaf whose file had not resolved yet — now a truthy check + regression tests in `view-routing.test.ts`.
 
+- [x] **M13** — Duplicate-with-contents dodges title≠file-name collisions; residual collisions refuse without orphans (T036/T037, FR-045/E-10) _(mode: automatable; the physical menu tap rides the documented CDP limitation — the production `handleDuplicate` path is driven via eval, as in M5/M6)_
+      Evidence: `e2e/output/M13-duplicate-title-vs-filename.png` (board after the reproducer: `Dup Epic 2` column holding the remapped copies); evals `e2e/output/m13-a-run.js`/`m13-a-assert.js`/`m13-b-run.js`/`m13-b-assert.js`: reproducer duplicate resolves and creates `Dup Epic 2.md` (`title: "Dup Epic 2"`), `Dup Untitled 3.md`/`Dup Untitled 4.md` (`epic: "[[Dup Epic 2]]"` remap), board list contiguous after the source, originals byte-identical, vault grew by exactly 3 files; refuse duplicate refuses with `USM: duplicate name taken: AB 2`, the epic copy made before the refusal is trashed (no orphan in the vault), board and file count unchanged.
+      Observation: PASS — the T036 fix holds in production Obsidian (build `a5dfe02`): the planning set now dodges sibling file names, so the reproducer that crashed pre-fix copies cleanly; the sanitize-collision case refuses with cleanup instead of orphaning. Cleanup: all 10 fixture files hard-deleted via `vault.delete`, working tree back to its pre-run state; the trashed copy went to the OS trash via `FileManager.trashFile` (not shell-verifiable under macOS TCC).
+
 ## Result
 
-Status (as of this commit): M1–M3, M5–M9, M11–M12 PASS; **M4** and **M10**
+Status (as of this commit): M1–M3, M5–M13 PASS; **M4**
 (+ the M5 physical-menu leg) await live interaction.
 
 - [ ] All scenarios pass → mark T029 `[X]` in `tasks.md`.
