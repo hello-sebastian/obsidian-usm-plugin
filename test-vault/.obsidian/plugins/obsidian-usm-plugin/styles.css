@@ -61,7 +61,7 @@ items and span their children's columns via --usm-col (FR-005). */
 .usm-board-header {
 	/* Fixed height of each of the three column-header rows (Activity /
 	Task / Epic). */
-	--usm-header-h: 28px;
+	--usm-header-h: 32px;
 	position: sticky;
 	top: 0;
 	z-index: 2;
@@ -118,7 +118,7 @@ shrinks to leave room for the hover-revealed add button on its right. */
 	flex: 1 1 0%;
 	min-width: 0;
 	height: var(--usm-header-h);
-	padding: 0 var(--size-4-2) 0 var(--size-4-3);
+	padding: 8px;
 	border: 1px solid color-mix(in oklch, var(--interactive-accent) 30%, var(--background-primary));
 	border-radius: var(--radius-m);
 	background-color: color-mix(in oklch, var(--interactive-accent) 8%, var(--background-primary));
@@ -214,6 +214,10 @@ Collapse/expand is a future feature; the button is its structural home. */
 	color: var(--text-normal);
 	outline: none;
 }
+.usm-release-toggle svg {
+	width: 16px;
+	height: 16px;
+}
 
 /* Reserved DnD handles and add/remove button slots (US10, FR-034):
 structurally present but invisible and inert. display: none keeps them out
@@ -224,20 +228,23 @@ of the layout and out of the accessibility tree. */
 
 /* Hierarchy "+" add button (T018): hidden at rest (display: none — no
 layout footprint, out of the accessibility tree) and shown on the right
-side AFTER the header pill on hover/focus — a small accent box (Figma
-"Top instance header /Add button": pale violet fill, 1px accent border,
-16px accent plus glyph). The pill fills the cell at rest and shrinks to
-leave room for the button on hover/focus. */
+side AFTER the header pill on hover/focus — 32×32 box, 8px padding,
+radius 8px, 16px accent plus glyph (Figma "Top instance header /Add
+button" 211:672). The Figma palette (fill #f3e9fd/#edddff, border
+#d3aaff/#8665aa, default/hover) is adapted to Obsidian's theme-adaptive
+color-mix on --interactive-accent so light and dark themes both adapt.
+The pill fills the cell at rest and shrinks to leave room for the
+button on hover/focus. */
 .usm-add-btn {
 	display: none;
 	flex: none;
 	align-items: center;
 	justify-content: center;
-	width: 24px;
-	height: 24px;
-	padding: 0;
+	width: 32px;
+	height: 32px;
+	padding: 8px;
 	border: 1px solid color-mix(in oklch, var(--interactive-accent) 45%, var(--background-primary)) !important;
-	border-radius: var(--radius-m);
+	border-radius: 8px;
 	background: color-mix(in oklch, var(--interactive-accent) 15%, var(--background-primary)) !important;
 	box-shadow: none !important;
 	color: var(--interactive-accent);
@@ -266,10 +273,13 @@ leave room for the button on hover/focus. */
 
 /* "+ Add story" button (T017): full-width, directly below the cards in the
 Epic column (Figma "Task Column" — Add story instance). Ghost variant
-(Figma Button set — State=Default/Hover, Variant=Ghost): transparent,
-unbordered, radius 5 at rest (height 30px); on hover a fill. The columns
-are content-height, so the button sits right below the cards (8px gap) —
-it is not pinned to the bottom of the column. */
+(Figma Button set 204:462 — State=Default/Hover, Variant=Ghost):
+transparent, unbordered, radius 5, height 30px, padding 7px 12px, 13px
+normal-weight label (text/normal), 14px plus glyph; on hover a fill. The
+column surface stretches to the full release-row height (FR-069), yet the
+button stays directly below the last card (8px gap): the flex column is
+top-aligned, so the leftover space sits below the button — it is never
+pinned to the column bottom. */
 .usm-add-story-btn {
 	display: flex;
 	align-self: stretch;
@@ -281,7 +291,7 @@ it is not pinned to the bottom of the column. */
 	border-radius: 5px;
 	background: transparent !important;
 	box-shadow: none !important;
-	color: var(--text-muted);
+	color: var(--text-normal);
 	font-size: 13px;
 	font-weight: 400;
 	cursor: pointer;
@@ -290,13 +300,14 @@ it is not pinned to the bottom of the column. */
 	gap: var(--size-4-2);
 }
 .usm-add-story-btn svg {
-	width: 16px;
-	height: 16px;
+	width: 14px;
+	height: 14px;
 	flex: none;
 }
-.usm-add-release-btn svg {
-	width: 1.1em;
-	height: 1.1em;
+.usm-add-release-btn svg,
+.usm-add-level-btn svg {
+	width: 14px;
+	height: 14px;
 	flex: none;
 }
 .usm-add-story-btn:hover,
@@ -307,10 +318,13 @@ it is not pinned to the bottom of the column. */
 }
 
 /* "+ Add release" button (T019): below the last release section. Bordered
-variant (Figma Button set — State=Default/Hover, Variant=Bordered): 1px
-border, radius 5, transparent background, muted label; hover gains the
-accent border only (no fill change, per the Figma variant). */
-.usm-add-release-btn {
+   variant (Figma Button set 204:462 — State=Default/Hover, Variant=Bordered):
+   1px border, radius 5, transparent background, 13px normal label (text/normal),
+   14px plus glyph; hover gains the accent border only (no fill change, per
+   the Figma variant). The empty-state hierarchy buttons (T026, FR-055–FR-057)
+   share the style — same "+ Add X" affordance at the top of the board. */
+.usm-add-release-btn,
+.usm-add-level-btn {
 	flex: none;
 	align-self: flex-start;
 	height: 30px;
@@ -319,7 +333,7 @@ accent border only (no fill change, per the Figma variant). */
 	border-radius: 5px;
 	background: transparent !important;
 	box-shadow: none !important;
-	color: var(--text-muted);
+	color: var(--text-normal);
 	font-size: 13px;
 	cursor: pointer;
 	display: inline-flex;
@@ -327,7 +341,9 @@ accent border only (no fill change, per the Figma variant). */
 	gap: var(--size-4-2);
 }
 .usm-add-release-btn:hover,
-.usm-add-release-btn:focus-visible {
+.usm-add-release-btn:focus-visible,
+.usm-add-level-btn:hover,
+.usm-add-level-btn:focus-visible {
 	color: var(--text-normal);
 	border-color: var(--interactive-accent);
 	outline: none;
@@ -341,20 +357,22 @@ accent border only (no fill change, per the Figma variant). */
 
 /* One grid per release section. Uses the identical --usm-grid-cols template
 as the header block so columns align across the header and all sections by
-construction (R-18). */
+construction (R-18). Columns stretch to the full row height (align-items:
+stretch) so every Epic column surface fills the release row (FR-069); the
+leftover space of a short column belongs to the column, not the page. */
 .usm-release-grid {
 	display: grid;
 	grid-template-columns: var(--usm-grid-cols);
 	gap: var(--size-4-1);
-	align-items: start;
+	align-items: stretch;
 	align-content: start;
 }
 
 /* One Epic leaf column within a release grid; holds the story cards for
-that column in this release (FR-008). */
-/* One Epic leaf column within a release grid; holds the story cards for
 that column in this release (FR-008). Rendered as a light rounded container
-(US9, Figma "Task Column") so the cards sit on a distinct surface. */
+(US9, Figma "Task Column") so the cards sit on a distinct surface; the grid
+stretches the column to the full release-row height (FR-069), so a column
+with fewer cards keeps the row's surface instead of hugging its content. */
 .usm-epic-column {
 	grid-column: var(--usm-col);
 	display: flex;
@@ -569,11 +587,11 @@ fill, 1px border, radius 5, 90px min-width, 30px height, centered label. */
 }
 
 /* Cancel dialog button (Bordered variant): 1px border, transparent
-background, muted label; on hover gains the accent border and normal label
+background, normal label; on hover gains the accent border only
 (no fill change, per the Figma Bordered variant). */
 .usm-confirm-dialog-button--cancel {
 	background-color: transparent !important;
-	color: var(--text-muted);
+	color: var(--text-normal);
 }
 .usm-confirm-dialog-button--cancel:hover,
 .usm-confirm-dialog-button--cancel:focus-visible {
@@ -683,6 +701,18 @@ body.usm-pan-active * {
 body.usm-pan-active.usm-pan-dragging,
 body.usm-pan-active.usm-pan-dragging * {
 	cursor: grabbing !important;
+}
+
+/* Gesture surface (FR-070): while Space-panning or a d&d drag owns the
+board, its elements stop hit-testing — no :hover state fires and no stray
+click/contextmenu lands on them. Descendants only: the map container keeps
+pointer-events for the gesture's own pointerdown and scrolling (the drag
+engine listens for move/up on document, and slot detection is
+coordinate-based, so nothing else hits the board mid-gesture). Same body
+hooks as the cursor rules above; `usm-dragging` is set by the drag engine. */
+body.usm-pan-active .usm-board-map *,
+body.usm-dragging .usm-board-map * {
+	pointer-events: none;
 }
 
 /* NOTE (T011): no dedicated split-layout CSS. The side-by-side split
