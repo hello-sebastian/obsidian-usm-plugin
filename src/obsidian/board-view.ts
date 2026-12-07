@@ -1723,7 +1723,7 @@ export class BoardView extends FileView {
 				nodes.push(node);
 			}
 		}
-		const taken = new Set(this.folderNoteTitles(boardFile));
+		const taken = new Set(this.folderNoteNames(boardFile));
 		const remap = new Map<string, string>();
 		const planned: Array<{
 			path: string;
@@ -1738,32 +1738,51 @@ export class BoardView extends FileView {
 			);
 			taken.add(title);
 			const name = sanitizeFileName(title);
+			// Block the file name too: sanitizeFileName strips path-illegal
+			// characters, so two distinct titles can map onto one name, and
+			// createNote refuses a name already taken in this run.
+			taken.add(name);
 			remap.set(this.basenameOf(node.path), name);
 			planned.push({ path: node.path, kind: node.kind, title, name });
 		}
 
 		// Create pass: notes first (see the doc comment). A name taken
-		// between plan and create (a concurrent edit) refuses the whole
-		// duplicate — the copies made so far stay as plain, unlinked notes.
+		// between plan and create (a concurrent edit, or a title whose
+		// sanitized form hits an existing file) refuses the whole duplicate —
+		// the copies made so far are trashed so the refusal leaves no orphans.
 		const created: TFile[] = [];
-		for (const item of planned) {
-			const sourceNote = this.app.vault.getAbstractFileByPath(
-				item.path,
-			) as TFile | null;
-			if (sourceNote === null) {
-				// R-06: vanished mid-flow — skip this note, the walk continues.
-				continue;
+		try {
+			for (const item of planned) {
+				const sourceNote = this.app.vault.getAbstractFileByPath(
+					item.path,
+				) as TFile | null;
+				if (sourceNote === null) {
+					// R-06: vanished mid-flow — skip this note, the walk continues.
+					continue;
+				}
+				const content = buildDuplicateContent(
+					await this.app.vault.read(sourceNote),
+					item.title,
+					remap,
+				);
+				const newFile = await createNote(
+					this.app,
+					boardFile,
+					item.name,
+					content,
+				);
+				if (newFile === null) {
+					throw new Error(`USM: duplicate name taken: ${item.name}`);
+				}
+				created.push(newFile);
 			}
-			const content = buildDuplicateContent(
-				await this.app.vault.read(sourceNote),
-				item.title,
-				remap,
-			);
-			const newFile = await createNote(this.app, boardFile, item.name, content);
-			if (newFile === null) {
-				throw new Error(`USM: duplicate name taken: ${item.name}`);
+		} catch (err) {
+			// Best-effort: drop the copies this run already made so a refusal
+			// does not litter the folder with unlinked notes.
+			for (const file of created) {
+				await deleteNote(this.app, file).catch(() => {});
 			}
-			created.push(newFile);
+			throw err;
 		}
 
 		// Board pass: the copy group lands as one contiguous block after the
@@ -1820,19 +1839,24 @@ export class BoardView extends FileView {
 	}
 
 	/**
-	 * Titles of every other note in the board's folder — the E-10
-	 * uniqueness scope ("the copied note's siblings"). Reads the vault
-	 * listing, not the parsed board, so an off-board sibling still takes
-	 * its title; the value is the `title`/`story` frontmatter slot, else
-	 * the file name.
+	 * Names a duplicate must avoid in the board's folder — the E-10
+	 * uniqueness scope. Reads the vault listing, not the parsed board, so
+	 * an off-board sibling still blocks its name. Every sibling note
+	 * contributes BOTH its file name AND its `title`/`story` frontmatter
+	 * slot (when present), plus the board file's own name: `createNote`
+	 * enforces FILE-NAME uniqueness while a note's title can differ from
+	 * its file name (the add and rename flows create such notes), so the
+	 * plan must dodge both. This set mirrors `createNote`'s path domain —
+	 * a change to how the writer builds note paths needs a matching update
+	 * here.
 	 */
-	private folderNoteTitles(boardFile: TFile): string[] {
+	private folderNoteNames(boardFile: TFile): string[] {
 		const folderOf = (path: string): string => {
 			const index = path.lastIndexOf('/');
 			return index === -1 ? '' : path.slice(0, index);
 		};
 		const boardFolder = folderOf(boardFile.path);
-		const titles: string[] = [];
+		const names: string[] = [this.basenameOf(boardFile.path)];
 		for (const file of this.app.vault.getFiles()) {
 			if (
 				file.path === boardFile.path ||
@@ -1840,19 +1864,18 @@ export class BoardView extends FileView {
 			) {
 				continue;
 			}
+			names.push(this.basenameOf(file.path));
 			const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
 			const raw =
 				frontmatter === null || frontmatter === undefined
 					? undefined
 					: (getFrontmatterValue(frontmatter, 'title') ??
 							getFrontmatterValue(frontmatter, 'story'));
-			titles.push(
-				typeof raw === 'string' && raw.trim().length > 0
-					? raw.trim()
-					: this.basenameOf(file.path),
-			);
+			if (typeof raw === 'string' && raw.trim().length > 0) {
+				names.push(raw.trim());
+			}
 		}
-		return titles;
+		return names;
 	}
 
 	/** All story entries from the cached grid model (all occurrences). */

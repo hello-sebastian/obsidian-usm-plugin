@@ -293,7 +293,7 @@ One module owns all formatting and ordering of the board file's content: it arra
 
 - **FR-043**: Duplication MUST be triggered by the context menu and by drag & drop with Alt/Option (respecting all drag & drop rules).
 - **FR-044**: Objects with children MUST show a dialog before copying: Duplicate empty / Duplicate with contents / Cancel.
-- **FR-045**: The duplicate's title MUST be the original title with an incremented numeric suffix (e.g. `Onboarding` → `Onboarding 2`; `Onboarding 2` → `Onboarding 3`), and the duplicate MUST be unique (collisions never overwrite).
+- **FR-045**: The duplicate's title MUST be the original title with an incremented numeric suffix (e.g. `Onboarding` → `Onboarding 2`; `Onboarding 2` → `Onboarding 3`), and the duplicate MUST be unique — the planned file name MUST NOT collide with an existing file name in the board folder (collisions never overwrite; a residual collision refuses the duplicate and removes the copies it had made).
 - **FR-046**: The duplicate MUST carry the same relations (epic/task/activity/release; for releases — the same metadata) and MUST be placed directly adjacent to the original (stories: directly next to the original; epics/tasks/activities: directly to the right; releases: directly below).
 - **FR-047**: "Duplicate with contents" MUST copy the children (stories, and the child hierarchy for objects with children) with fresh ids/titles and updated relations.
 - **FR-048**: "Duplicate empty" MUST copy only the object itself (a fresh md file and link, no children).

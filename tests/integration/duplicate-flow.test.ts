@@ -128,6 +128,61 @@ const MULTI_LINK_FIXTURE: Record<string, string> = {
 	'S2.md': ['---', 'epic: "[[Epic1]]"', '---', '# S2'].join('\n'),
 };
 
+/** The add flow writes title "Untitled" into files whose names differ from
+ *  it ("Untitled.md", "Untitled 2.md") — duplicating the epic must dodge the
+ *  existing FILE names, not just the titles, or a copy lands on the existing
+ *  "Untitled 2" FILE and the flow crashes (FR-045, E-10). */
+const UNTITLED_FIXTURE: Record<string, string> = {
+	[BOARD_PATH]: [
+		'---',
+		'usm-board: true',
+		'---',
+		'- [[Epic1]]',
+		'- [[Untitled]]',
+		'- [[Untitled 2]]',
+	].join('\n'),
+	'Epic1.md': '---\nusm-object: epic\ntitle: Epic 1\n---\n',
+	'Untitled.md': [
+		'---',
+		'story: "Untitled"',
+		'epic: "[[Epic1]]"',
+		'---',
+		'# Untitled',
+	].join('\n'),
+	'Untitled 2.md': [
+		'---',
+		'story: "Untitled"',
+		'epic: "[[Epic1]]"',
+		'---',
+		'# Untitled',
+	].join('\n'),
+	'Unrelated.md': '---\ntags: keep\n---\nDo not touch this note.\n',
+};
+
+/** A child titled "A/B 1" whose sanitized name ("AB 2") collides with the
+ *  existing FILE "AB 2.md" (a sibling renamed to title "Z") — the duplicate
+ *  refuses, and the copy made before the refusal is trashed, not orphaned
+ *  (FR-045, E-10). */
+const REFUSE_FIXTURE: Record<string, string> = {
+	[BOARD_PATH]: [
+		'---',
+		'usm-board: true',
+		'---',
+		'- [[Epic1]]',
+		'- [[Src]]',
+		'- [[AB 2]]',
+	].join('\n'),
+	'Epic1.md': '---\nusm-object: epic\ntitle: Epic A\n---\n',
+	'Src.md': [
+		'---',
+		'story: "A/B 1"',
+		'epic: "[[Epic1]]"',
+		'---',
+		'# Src',
+	].join('\n'),
+	'AB 2.md': ['---', 'story: "Z"', '---', '# Z'].join('\n'),
+};
+
 /** Link targets of the board body, in order. */
 const boardTargets = (vault: BoardVaultMock): string[] =>
 	parseBoardLinks(parseBoardFile(vault.content(BOARD_PATH)).body).map(
@@ -560,5 +615,56 @@ describe('T024 — duplication flow (US7)', () => {
 			'Activity1', 'Task1', 'Epic1', 'Epic 2', 'S3', 'S4',
 			'S1', 'S1', 'S2',
 		]);
+	});
+
+	it('duplicates an epic with contents when child titles differ from their file names (FR-045, E-10)', async () => {
+		const vault = createBoardVault(UNTITLED_FIXTURE);
+		const view = await mountBoardView(vault);
+		const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+		const items = openObjectMenu(view, EPIC_HEADER);
+		clickMenu(items, t('menu.duplicate'));
+		await chooseDuplicateOutcome('with-contents');
+
+		// The plan must dodge the existing FILE names ("Untitled 2"), not
+		// just the titles, so the copies land on the free names "Untitled 3"
+		// / "Untitled 4" instead of crashing onto the existing "Untitled 2".
+		expect(vault.content('Epic 2.md')).toContain('title: "Epic 2"');
+		expect(vault.content('Untitled 3.md')).toContain('story: "Untitled 3"');
+		expect(vault.content('Untitled 4.md')).toContain('story: "Untitled 4"');
+		expect(boardTargets(vault)).toEqual([
+			'Epic1', 'Epic 2', 'Untitled 3', 'Untitled 4', 'Untitled', 'Untitled 2',
+		]);
+		// Originals untouched; the vault grew by exactly the three copies.
+		expect(vault.content('Epic1.md')).toBe(UNTITLED_FIXTURE['Epic1.md']);
+		expect(vault.content('Untitled.md')).toBe(UNTITLED_FIXTURE['Untitled.md']);
+		expect(vault.content('Untitled 2.md')).toBe(UNTITLED_FIXTURE['Untitled 2.md']);
+		const paths = vault.app.vault.getFiles().map((file) => file.path);
+		expect(paths).toHaveLength(Object.keys(UNTITLED_FIXTURE).length + 3);
+		expect(errSpy).not.toHaveBeenCalled();
+	});
+
+	it('refuses a duplicate whose sanitized name hits an existing file — trashing the copy it made (FR-045, no orphans)', async () => {
+		const vault = createBoardVault(REFUSE_FIXTURE);
+		const view = await mountBoardView(vault);
+		const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+		const items = openObjectMenu(view, EPIC_HEADER);
+		clickMenu(items, t('menu.duplicate'));
+		await chooseDuplicateOutcome('with-contents');
+
+		// The child "A/B 1" plans onto "A/B 2", which sanitizes to "AB 2" —
+		// an existing file. createNote refuses, the duplicate fails, and the
+		// epic copy made before the refusal is trashed, not left orphaned.
+		expect(errSpy).toHaveBeenCalledWith(
+			'USM: duplication failed',
+			expect.any(Error),
+		);
+		expect(vault.trashed).toEqual(['Epic A 2.md']);
+		const paths = vault.app.vault.getFiles().map((file) => file.path);
+		expect(paths).toHaveLength(Object.keys(REFUSE_FIXTURE).length);
+		expect(paths).not.toContain('Epic A 2.md');
+		// The board was never rewritten — no copy group landed.
+		expect(boardTargets(vault)).toEqual(['Epic1', 'Src', 'AB 2']);
 	});
 });

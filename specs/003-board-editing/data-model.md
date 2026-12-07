@@ -103,7 +103,7 @@ Discarded on drop/cancel. Never persisted.
 | Rule | Behavior |
 |------|----------|
 | Suffix | If the title ends in a number, increment it; else append ` 2`. |
-| Uniqueness | Increment until the candidate is unique among the note titles in the board note's folder (the copied note's siblings). |
+| Uniqueness | Increment until the candidate is unique among the board note's folder siblings — scoped to their **titles and file names** (plus the board file's own name), since note creation enforces file-name uniqueness and a note's title can differ from its file name (the add and rename flows create such notes). A residual collision — a title whose sanitized form hits an existing file — refuses the duplicate and trashes the copies made so far; it never overwrites. |
 
 ## Validation rules
 

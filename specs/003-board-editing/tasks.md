@@ -252,6 +252,16 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 
 ---
 
+## Phase 19: Refine — duplicate naming vs file-name uniqueness (Priority: P2)
+
+**Purpose**: User-reported crash "duplicate name taken: Untitled 2" when duplicating with contents. Root cause: `duplicateTree` planned uniqueness from frontmatter **titles** while `createNote` enforces file-**name** uniqueness — a note whose title differs from its file name (the add flow writes title "Untitled" into `Untitled.md` / `Untitled 2.md`) let the plan collide with an existing FILE, so the copy crashed mid-flow and left unlinked orphans. Fix: the planning set now seeds each sibling's title AND file name (plus the board file's own name) — `folderNoteNames` replaces `folderNoteTitles`; the planning loop also blocks each candidate's sanitized name (`taken.add(name)`), closing the in-run sanitize-divergence class; and the create pass refuses the whole duplicate with cleanup — the copies made so far are trashed via the existing `deleteNote` helper instead of being orphaned. Residual collisions (a title whose sanitized form hits an existing file, cross-file sanitize, case-insensitive filesystems) end in refusal-without-overwrite, never a crash-onto-existing.
+
+- [X] T036 [US7] Duplicate naming vs file-name uniqueness ([FR-045](spec.md), [E-10](data-model.md)) — `src/obsidian/board-view.ts`: `folderNoteTitles` → `folderNoteNames` (seed every sibling's title AND basename + the board file's own basename), `taken.add(sanitizeFileName(title))` in the planning loop, try/catch around the create pass trashing the `created` copies via `deleteNote` before re-throw; tests: two integration tests in `tests/integration/duplicate-flow.test.ts` (reproducer: epic with children titled "Untitled" in `Untitled.md`/`Untitled 2.md` copies onto `Epic 2`/`Untitled 3`/`Untitled 4`, board list intact, no console.error; refuse-path: child "A/B 1" whose sanitized name hits existing `AB 2.md` refuses and the copy made before refusal is trashed — both assert vault state + a console.error spy, not "no throw", since the error is swallowed at all six call sites) — verification: targeted 16/16 green (both new tests proven red on the old code for the predicted reasons); tsc + esbuild build OK; lint 0 errors (the two board-view warnings are pre-existing, lines 1139/1392); full suite 898/899 (the 1 failure is the pre-existing catalog-residue check, unrelated)
+
+**Checkpoint**: Duplicating an object with contents whose child titles differ from their file names succeeds — copies land on free names, the board list stays intact, originals are untouched; a duplicate that cannot find a free name fails with an error, leaves no orphan copies, and never overwrites
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
