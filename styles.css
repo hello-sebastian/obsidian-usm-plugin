@@ -600,7 +600,7 @@ background, normal label; on hover gains the accent border only
 	outline: none;
 }
 
-/* Drag ghost (T008). A cloned element following the cursor at 30% opacity,
+/* Drag ghost (T008). A cloned element following the cursor at 45% opacity,
 positioned via --usm-ghost-x/y; the width/max-height come from
 --usm-ghost-w/h. pointer-events none so the ghost never intercepts input,
 user-select none so no text can be drag-selected mid-drag. All visual
@@ -612,7 +612,7 @@ styling lives here (Constitution Principle VII). */
 	width: var(--usm-ghost-w);
 	max-height: var(--usm-ghost-h);
 	overflow: hidden;
-	opacity: 0.3;
+	opacity: 0.45;
 	pointer-events: none;
 	z-index: 10000;
 	user-select: none;

@@ -137,7 +137,7 @@ The user deletes an object via the context menu; when the object has children (E
 
 ### User Story 7 - Duplicate with children-confirmation (Priority: P2)
 
-The user duplicates an object via the context menu or drag & drop with Alt/Option (respecting the drag & drop rules: 30% opacity ghost, 3px accent highlight, auto-scroll). For objects with children (Epic, Task, Activity, Release), a dialog asks whether the children should also be copied or an empty object should be created: Duplicate empty / Duplicate with contents / Cancel.
+The user duplicates an object via the context menu or drag & drop with Alt/Option (respecting the drag & drop rules: 45% opacity ghost, 3px accent highlight, auto-scroll). For objects with children (Epic, Task, Activity, Release), a dialog asks whether the children should also be copied or an empty object should be created: Duplicate empty / Duplicate with contents / Cancel.
 
 **Why this priority**: Duplication is a high-value productivity feature that avoids manual copy-paste.
 
@@ -243,8 +243,8 @@ One module owns all formatting and ordering of the board file's content: it arra
 - **FR-004**: Activities MUST be draggable horizontally within the same level (reorder); the activity and all of its child stories, epics, and tasks MUST move together.
 - **FR-005**: Releases MUST be draggable vertically (via the title bar) between other release sections (reorder); the release and its entire content — all child stories — MUST move together, preserving each child's order and its assignment to activities/tasks/epics/release.
 - **FR-006**: The drag handle MUST be the release's title bar, excluding any interactive elements (buttons added now or later).
-- **FR-007**: During a move, the dragged object MUST render at 30% opacity in place; a ghost copy MUST appear at the cursor location at 30% opacity; the drop slot under the cursor MUST be highlighted with a 3px purple accent line/border (e.g. between two stories, between two releases).
-- **FR-008**: During a copy (drag & drop + Alt/Option), the original MUST keep its opacity; a ghost copy MUST appear with 30% opacity at the cursor; the drop slot MUST be highlighted with a 3px purple accent line/border.
+- **FR-007**: During a move, the dragged object MUST render at 30% opacity in place; a ghost copy MUST appear at the cursor location at 45% opacity; the drop slot under the cursor MUST be highlighted with a 3px purple accent line/border (e.g. between two stories, between two releases).
+- **FR-008**: During a copy (drag & drop + Alt/Option), the original MUST keep its opacity; a ghost copy MUST appear with 45% opacity at the cursor; the drop slot MUST be highlighted with a 3px purple accent line/border.
 - **FR-009**: On drop, the object MUST appear in the new slot (or be copied), and the board file MUST be updated (single atomic write).
 - **FR-010**: During a drag, the board MUST auto-scroll in the cursor direction when the cursor approaches the viewport edge.
 - **FR-011**: Dropping an object onto its own slot MUST be a no-op (cancel).

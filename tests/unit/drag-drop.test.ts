@@ -2,7 +2,7 @@
  * Unit tests for the drag & drop engine (T008, E-09).
  *
  * Covers the pointer mechanics: movement threshold for mouse, long-press
- * for touch, ghost at 30% opacity, source dimming (move only), the 3px
+ * for touch, ghost at 45% opacity, source dimming (move only), the 3px
  * accent-line slot highlight, drop/cancel teardown, trailing-click
  * suppression, and interactive-element rejection. Auto-scroll is covered
  * separately (real viewport geometry is not available in jsdom).
@@ -93,7 +93,7 @@ describe('drag & drop engine (T008)', () => {
 		expect(onDragEnd.mock.calls[0]?.[0].mode).toBe('copy');
 	});
 
-	it('copies the ghost at 30% opacity, aria-hidden and unfocused (FR-007/008)', () => {
+	it('copies the ghost at 45% opacity, aria-hidden and unfocused (FR-007/008)', () => {
 		const source = makeSource();
 		startDrag({ sourceEl: source });
 		source.dispatchEvent(pointerEvent('pointerdown', { clientX: 100, clientY: 100 }));
@@ -103,6 +103,21 @@ describe('drag & drop engine (T008)', () => {
 		expect(ghost).not.toBeNull();
 		expect(ghost.getAttribute('tabindex')).toBe('-1');
 		expect(ghost.getAttribute('aria-hidden')).toBe('true');
+	});
+
+	it('ghost clone does not inherit the source dimming class (move drag)', () => {
+		const source = makeSource();
+		startDrag({ sourceEl: source });
+		source.dispatchEvent(pointerEvent('pointerdown', { clientX: 100, clientY: 100 }));
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 140, clientY: 100 }));
+
+		const ghost = document.body.querySelector('.usm-drag-ghost') as HTMLElement;
+		expect(ghost).not.toBeNull();
+		// The dimming rule (opacity 0.3) comes later in styles.css than the
+		// ghost rule (0.45); an inherited class would silently win.
+		expect(ghost.classList.contains('usm-drag-source--ghosted')).toBe(false);
+		// The source itself still dims for a move drag (FR-007).
+		expect(source.classList.contains('usm-drag-source--ghosted')).toBe(true);
 	});
 
 	it('draws the 3px accent line for the reported slot (FR-007/FR-008)', () => {

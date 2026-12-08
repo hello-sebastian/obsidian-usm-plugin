@@ -56,7 +56,7 @@ usm-view: map
 ### Q3 — Drag & drop reorders/moves stories, epics, tasks and activities (User Story 1, FR-001..FR-004, SC-001)
 
 1. Drag the "Validate email" card within the column, between "Create account" and the empty space.
-2. **Expected (story)**: the source card drops to 30% opacity, the ghost follows the cursor at 30%, a 3px accent line highlights the slot, and the board auto-scrolls at edges. On drop, the cards reorder and the board file reflects the new body order.
+2. **Expected (story)**: the source card drops to 30% opacity, the ghost follows the cursor at 45%, a 3px accent line highlights the slot, and the board auto-scrolls at edges. On drop, the cards reorder and the board file reflects the new body order.
 3. Drag the **Registration** epic to a different task/activity and drop; drag the **Sign up** task to a different activity; drag the **Onboarding** activity to a new position.
 4. **Expected (hierarchy)**: the dragged object and all of its children (stories, epics, tasks) move together; relation-changing moves (epic → different task/activity, task → different activity) update the frontmatter wikilinks; the board file reflects the new structure.
 

@@ -2,7 +2,7 @@
  * Drag & drop engine (T008, data-model.md E-09).
  *
  * The single owner of drag & drop mechanics for the board (FR-001–FR-019):
- * native Pointer Events, ghost copy at 30% opacity, source-element
+ * native Pointer Events, ghost copy at 45% opacity, source-element
  * dimming (move mode only — on copy the original keeps its opacity,
  * FR-008), a 3px accent-line drop-slot highlight, edge-proximity
  * auto-scroll, long-press on touch, and Escape/cancel mid-drag.
@@ -155,6 +155,10 @@ export function startDrag(options: DragStartOptions): DragSession {
 			options.ghostEl !== undefined
 				? options.ghostEl()
 				: (sourceEl.cloneNode(true) as HTMLElement);
+		// Move mode dims the source before cloning, so the clone inherits
+		// .usm-drag-source--ghosted; its 0.3 rule comes later in styles.css
+		// than the ghost's 0.45 and would silently override it.
+		ghost.classList.remove('usm-drag-source--ghosted');
 		// All visual styling lives in styles.css (Constitution Principle VII).
 		ghost.classList.add('usm-drag-ghost');
 		ghost.setCssProps({
