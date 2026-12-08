@@ -206,8 +206,8 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 
 **Purpose**: Improvements that affect multiple user stories
 
-- [ ] T029 Run the quickstart.md validation scenarios (Q1–Q11, plus Q12 per the quickstart expected outcome) against the committed `test-vault/` — desktop first; mobile confirmation for the split view (Q8) and Q11 noted for the E2E environment (quickstart.md). Skill: `usm-e2e` (environment preparation + manual-assist protocol sections). Modes: automatable (Q1, Q2, Q5–Q9, Q12), live interaction (Q3, Q4, Q10, Q11). Checklist: update `specs/003-board-editing/checklists/manual-validation.md`, scenarios M1–M12 (status + evidence + one-line observation each).
-- [ ] T030 Final verification — `npm run build`, `npm test`, `npm run lint` green; main.js/manifest.json/styles.css present at the plugin root; README.md updated for the new editing interactions
+- [X] T029 Run the quickstart.md validation scenarios (Q1–Q11, plus Q12 per the quickstart expected outcome) against the committed `test-vault/` — desktop first; mobile confirmation for the split view (Q8) and Q11 noted for the E2E environment (quickstart.md). Skill: `usm-e2e` (environment preparation + manual-assist protocol sections). Modes: automatable (Q1, Q2, Q5–Q9, Q12), live interaction (Q3, Q4, Q10, Q11). Checklist: update `specs/003-board-editing/checklists/manual-validation.md`, scenarios M1–M12 (status + evidence + one-line observation each).
+- [X] T030 Final verification — `npm run build`, `npm test`, `npm run lint` green; main.js/manifest.json/styles.css present at the plugin root; README.md updated for the new editing interactions
 
 ---
 
