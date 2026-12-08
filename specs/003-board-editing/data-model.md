@@ -92,7 +92,7 @@ Discarded on Enter (committed), Escape (discarded), or outside click (committed)
 | `mode` | `'move' \| 'copy'` | `copy` when Alt/Option is held. |
 | `ghost` | `HTMLElement` | Preview clone at the cursor. |
 | `highlightedSlot` | `{index: number, kind: 'before-story' \| 'after-story' \| 'before-epic' \| 'after-epic' \| 'before-task' \| 'after-task' \| 'before-activity' \| 'after-activity' \| 'between-releases'}` | The drop slot currently targeted. |
-| `autoScrollDirection` | `'up' \| 'down' \| 'left' \| 'right' \| null` | Edge-proximity state. |
+| `autoScrollDirection` | `'up' \| 'down' \| 'left' \| 'right' \| null` | Edge-proximity state of the board's scroll region (the `view-content` area); band sized per R-02. |
 
 Discarded on drop/cancel. Never persisted.
 

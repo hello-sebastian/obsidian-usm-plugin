@@ -59,6 +59,8 @@ usm-view: map
 2. **Expected (story)**: the source card drops to 30% opacity, the ghost follows the cursor at 45%, a 3px accent line highlights the slot, and the board auto-scrolls at edges. On drop, the cards reorder and the board file reflects the new body order.
 3. Drag the **Registration** epic to a different task/activity and drop; drag the **Sign up** task to a different activity; drag the **Onboarding** activity to a new position.
 4. **Expected (hierarchy)**: the dragged object and all of its children (stories, epics, tasks) move together; relation-changing moves (epic → different task/activity, task → different activity) update the frontmatter wikilinks; the board file reflects the new structure.
+5. Open a side panel (or the native editor pane in split view — the board area is then narrower than the window in either case) and drag a card toward the panel.
+6. **Expected (side panel)**: auto-scroll engages at the board area's edge, not the screen edge; dragging the cursor over the panel itself does not scroll the board.
 
 ### Q4 — Drag & drop moves a release (User Story 2, FR-005, SC-006)
 

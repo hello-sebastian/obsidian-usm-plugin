@@ -280,6 +280,16 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 
 ---
 
+## Phase 21: Refine — drag auto-scroll zones confined to the board area (Priority: P3)
+
+**Purpose**: User-reported: the drag & drop auto-scroll activation zones were anchored to the window/screen edge, so with a side panel open the bands sat over the panel and the board could not auto-scroll from its own visible area. Fix: zones anchor to the scroll region's viewport-clipped rect (`.usm-board-map`, the container filling the view's `view-content` area); band per axis = `min(60px cap, 10% × region dimension)`; strict pointer containment (over a panel = neutral); window-viewport fallback when no scroll container exists; geometry re-resolved per frame. Four regression tests (side panel, proportional shrink, 60px cap, viewport clipping/degenerate region) proven red on the unfixed window-anchored engine, green after.
+
+- [x] T039 [US1] Refine — auto-scroll zones anchored to the board area, not the window edge ([FR-010](spec.md), [E-09](data-model.md)) — `src/ui/drag-drop.ts`: `AUTO_SCROLL_EDGE_PCT` (0.1) added, `AUTO_SCROLL_EDGE` re-documented as a cap, pure helpers `scrollBounds`/`edgeDirection`, `autoScrollStep` rewritten (per-frame region rect clipped to the viewport, band `min(cap, 10%·dim)`, strict containment); tests: `tests/unit/drag-drop.test.ts` — four zone regression tests (proven red before the fix) + the window-fallback test kept green under the uniform formula; SSOT synced: spec.md FR-010 + Edge Cases (side-panel bullet), research.md R-02 (Decision + Rationale), data-model.md E-09, quickstart.md Q3 — verification: targeted drag-drop suite green (24/24), full suite 904/904, build + lint clean; live side-panel verification: M14 PASS (test-vault, sidebar + split pane open — region inset from window, in-band activation with real 194px scroll, neutral over the panel; user live-drag confirmed; see [checklists/manual-validation.md](checklists/manual-validation.md) M14)
+
+**Checkpoint**: With a side panel open, auto-scroll engages at the board area's edge (not the screen edge) and dragging over the panel is neutral; the 003 spec docs, quickstart and research carry no window-edge auto-scroll claims
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

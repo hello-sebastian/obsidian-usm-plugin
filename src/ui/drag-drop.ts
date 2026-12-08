@@ -106,8 +106,15 @@ const MOUSE_DRAG_THRESHOLD = 5;
 const TOUCH_BREAK_PX = 10;
 /** Hold duration before a touch drag begins (ms). */
 const LONG_PRESS_MS = 250;
-/** Viewport-edge band inside which auto-scroll engages (px). */
+/**
+ * Maximum auto-scroll activation band (px). The actual per-axis band is
+ * `min(AUTO_SCROLL_EDGE, AUTO_SCROLL_EDGE_PCT × region dimension)`: the cap
+ * dominates on large regions, while small regions shrink the band
+ * proportionally so a neutral central field is preserved at any size.
+ */
 const AUTO_SCROLL_EDGE = 60;
+/** Activation band as a fraction of the scroll region's dimension (per axis). */
+const AUTO_SCROLL_EDGE_PCT = 0.1;
 /** Auto-scroll speed per animation frame (px). */
 const AUTO_SCROLL_SPEED = 14;
 
@@ -125,6 +132,47 @@ function findScrollParent(sourceEl: HTMLElement): HTMLElement | Window {
 		el = el.parentElement;
 	}
 	return window;
+}
+
+/**
+ * The scroll region's visible rect, clipped to the viewport. The auto-scroll
+ * zones anchor to this rect — for the board, the scroll container filling the
+ * view's content area — so open side panels cannot push them off the board.
+ * The window fallback derives from `innerWidth`/`innerHeight` (the same source
+ * the window-based zones used before), not from a document-element rect.
+ */
+function scrollBounds(
+	container: HTMLElement | Window,
+): { left: number; top: number; right: number; bottom: number } {
+	if (container instanceof HTMLElement) {
+		const rect = container.getBoundingClientRect();
+		return {
+			left: Math.max(rect.left, 0),
+			top: Math.max(rect.top, 0),
+			right: Math.min(rect.right, window.innerWidth),
+			bottom: Math.min(rect.bottom, window.innerHeight),
+		};
+	}
+	return { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+}
+
+/**
+ * Auto-scroll direction along one axis: -1 inside the low band, +1 inside the
+ * high band, 0 in the neutral field. Strict containment — a position outside
+ * `[lo, hi]` (over a side panel, or a region clipped away entirely) is neutral
+ * and the band arithmetic never runs on an empty region.
+ */
+function edgeDirection(pos: number, lo: number, hi: number, band: number): number {
+	if (pos < lo || pos > hi || hi - lo <= 0) {
+		return 0;
+	}
+	if (pos < lo + band) {
+		return -1;
+	}
+	if (pos > hi - band) {
+		return 1;
+	}
+	return 0;
 }
 
 /**
@@ -227,14 +275,19 @@ export function startDrag(options: DragStartOptions): DragSession {
 		if (phase !== 'active') {
 			return;
 		}
-		const edge = AUTO_SCROLL_EDGE;
-		const vx = lastX < edge ? -1 : lastX > window.innerWidth - edge ? 1 : 0;
-		const vy = lastY < edge ? -1 : lastY > window.innerHeight - edge ? 1 : 0;
+		// Zones anchor to the scroll region's visible rect (the area filling the
+		// view's content), re-resolved per frame so panel toggles and resizes
+		// mid-drag are absorbed. Band = min(cap, 10% × region dimension) per axis.
+		const container = options.scrollContainer ?? findScrollParent(sourceEl);
+		const bounds = scrollBounds(container);
+		const bandX = Math.min(AUTO_SCROLL_EDGE, AUTO_SCROLL_EDGE_PCT * (bounds.right - bounds.left));
+		const bandY = Math.min(AUTO_SCROLL_EDGE, AUTO_SCROLL_EDGE_PCT * (bounds.bottom - bounds.top));
+		const vx = edgeDirection(lastX, bounds.left, bounds.right, bandX);
+		const vy = edgeDirection(lastY, bounds.top, bounds.bottom, bandY);
 		if (vx === 0 && vy === 0) {
 			rafId = requestAnimationFrame(autoScrollStep);
 			return;
 		}
-		const container = options.scrollContainer ?? findScrollParent(sourceEl);
 		if (container === window) {
 			window.scrollBy({ left: vx * AUTO_SCROLL_SPEED, top: vy * AUTO_SCROLL_SPEED });
 		} else {

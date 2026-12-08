@@ -39,6 +39,38 @@ function mouseDrag(source: HTMLElement, dx: number, dy: number, opts: { alt?: bo
 	document.dispatchEvent(pointerEvent('pointermove', { clientX: 100 + dx, clientY: 100 + dy, altKey: opts.alt ?? false }));
 }
 
+/** Pins the viewport size so the zone arithmetic cannot drift with jsdom defaults. */
+function stubViewport(width: number, height: number): () => void {
+	const prevWidth = window.innerWidth;
+	const prevHeight = window.innerHeight;
+	Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
+	Object.defineProperty(window, 'innerHeight', { value: height, configurable: true });
+	return () => {
+		Object.defineProperty(window, 'innerWidth', { value: prevWidth, configurable: true });
+		Object.defineProperty(window, 'innerHeight', { value: prevHeight, configurable: true });
+	};
+}
+
+/** A fake scroll region (the board's `.usm-board-map`) with a fixed client rect. */
+function makeScrollRegion(left: number, top: number, right: number, bottom: number): HTMLElement {
+	const region = document.createElement('div');
+	region.className = 'usm-board-map';
+	document.body.appendChild(region);
+	const rect = {
+		left,
+		top,
+		right,
+		bottom,
+		width: right - left,
+		height: bottom - top,
+		x: left,
+		y: top,
+		toJSON: () => ({}),
+	} as DOMRect;
+	region.getBoundingClientRect = () => rect;
+	return region;
+}
+
 afterEach(() => {
 	vi.restoreAllMocks();
 	vi.useRealTimers();
@@ -419,5 +451,156 @@ describe('drag & drop engine (T008)', () => {
 		Object.defineProperty(window, 'innerHeight', { value: innerHeight, configurable: true });
 
 		expect(scrollBy).toHaveBeenCalled();
+	});
+
+	// Activation zones are anchored to the board's scroll region (the area
+	// filling view-content), not the window edge — open side panels must not
+	// push the zones off the board. Band per axis = min(60px cap, 10% × region
+	// dimension); the pointer must be INSIDE the region for an axis to activate.
+
+	it('anchors the auto-scroll zones to the board area, not the window edge (FR-010, side panel open)', async () => {
+		vi.useFakeTimers();
+		const restore = stubViewport(1024, 768);
+		// Board area inset by a simulated side panel: left 200 → right 900, top 50 → bottom 650.
+		const region = makeScrollRegion(200, 50, 900, 650);
+		const scrollBy = vi.fn();
+		region.scrollBy = scrollBy;
+		const source = makeSource();
+
+		startDrag({ sourceEl: source, scrollContainer: region });
+		source.dispatchEvent(pointerEvent('pointerdown', { clientX: 300, clientY: 300 }));
+		// Pointer 30px inside the BOARD's right edge (y=350 is the region's
+		// vertical center, outside the 60px vertical bands y∈[50,110]∪[590,650]).
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 870, clientY: 350 }));
+		await vi.advanceTimersByTimeAsync(100);
+
+		// Zone anchored to the board edge. RED on unfixed code: the window-anchored
+		// band starts at x=964, so 870 is neutral and scrollBy is never called.
+		expect(scrollBy).toHaveBeenCalled();
+		expect(scrollBy.mock.calls[0]?.[0].left).toBeGreaterThan(0);
+
+		scrollBy.mockClear();
+		// Pointer over the simulated panel near the WINDOW edge: neutral.
+		// RED on unfixed code: 980 > 964 → the window band would activate.
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 980, clientY: 350 }));
+		await vi.advanceTimersByTimeAsync(100);
+
+		expect(scrollBy).not.toHaveBeenCalled();
+
+		document.dispatchEvent(pointerEvent('pointerup', { clientX: 980, clientY: 350 }));
+		restore();
+	});
+
+	it('scales the activation bands proportionally on a small region (FR-010)', async () => {
+		vi.useFakeTimers();
+		const restore = stubViewport(1024, 768);
+		// Small region: 300×200 → 30×20px bands (10%), not the 60px cap.
+		const region = makeScrollRegion(0, 0, 300, 200);
+		const scrollBy = vi.fn();
+		region.scrollBy = scrollBy;
+		const source = makeSource();
+
+		startDrag({ sourceEl: source, scrollContainer: region });
+		source.dispatchEvent(pointerEvent('pointerdown', { clientX: 150, clientY: 100 }));
+		// 25px inside the left edge (y=100 is the vertical center, outside the
+		// 20px vertical bands y∈[0,20]∪[180,200]).
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 25, clientY: 100 }));
+		await vi.advanceTimersByTimeAsync(100);
+
+		expect(scrollBy).toHaveBeenCalled();
+		expect(scrollBy.mock.calls[0]?.[0].left).toBeLessThan(0);
+
+		scrollBy.mockClear();
+		// 45px inside: neutral — the band shrank to 30px. RED on unfixed code:
+		// the window's 60px band would still scroll at x=45.
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 45, clientY: 100 }));
+		await vi.advanceTimersByTimeAsync(100);
+
+		expect(scrollBy).not.toHaveBeenCalled();
+
+		document.dispatchEvent(pointerEvent('pointerup', { clientX: 45, clientY: 100 }));
+		restore();
+	});
+
+	it('caps the activation bands at 60px on a large region (FR-010)', async () => {
+		vi.useFakeTimers();
+		const restore = stubViewport(1024, 768);
+		// Large region inset from every window edge: 800×600 → pure 10% would be
+		// 80px; the cap holds the band at 60px.
+		const region = makeScrollRegion(100, 80, 900, 680);
+		const scrollBy = vi.fn();
+		region.scrollBy = scrollBy;
+		const source = makeSource();
+
+		startDrag({ sourceEl: source, scrollContainer: region });
+		source.dispatchEvent(pointerEvent('pointerdown', { clientX: 400, clientY: 300 }));
+		// 50px inside the right edge (y=380 is the vertical center, outside the
+		// 60px vertical bands y∈[80,140]∪[620,680]).
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 850, clientY: 380 }));
+		await vi.advanceTimersByTimeAsync(100);
+
+		// RED on unfixed code: 850 < 964 → the window band is silent.
+		expect(scrollBy).toHaveBeenCalled();
+		expect(scrollBy.mock.calls[0]?.[0].left).toBeGreaterThan(0);
+
+		scrollBy.mockClear();
+		// 70px inside: neutral — a pure 10% (80px) band would still scroll here;
+		// the 60px cap does not.
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 830, clientY: 380 }));
+		await vi.advanceTimersByTimeAsync(100);
+
+		expect(scrollBy).not.toHaveBeenCalled();
+
+		document.dispatchEvent(pointerEvent('pointerup', { clientX: 830, clientY: 380 }));
+		restore();
+	});
+
+	it('clips the region to the viewport and stays silent for degenerate regions (FR-010)', async () => {
+		vi.useFakeTimers();
+		const restore = stubViewport(1024, 768);
+		// Region extends past the right window edge: clipped to 1024 → visible
+		// width 224px → horizontal band 22.4px anchored at the CLIPPED edge.
+		const region = makeScrollRegion(800, 100, 1400, 500);
+		const scrollBy = vi.fn();
+		region.scrollBy = scrollBy;
+		const source = makeSource();
+
+		startDrag({ sourceEl: source, scrollContainer: region });
+		source.dispatchEvent(pointerEvent('pointerdown', { clientX: 900, clientY: 300 }));
+		// 14px inside the clipped right edge (band [1001.6, 1024]; y=300 is the
+		// vertical center of the clipped region, outside its 40px y-bands).
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 1010, clientY: 300 }));
+		await vi.advanceTimersByTimeAsync(100);
+
+		// Pins the clip: a no-clip implementation would anchor the band at
+		// x=1400 and stay silent here.
+		expect(scrollBy).toHaveBeenCalled();
+		expect(scrollBy.mock.calls[0]?.[0].left).toBeGreaterThan(0);
+
+		scrollBy.mockClear();
+		// Inside the region but outside the clipped band: neutral.
+		// RED on unfixed code: 980 > 964 → the window band would activate.
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 980, clientY: 300 }));
+		await vi.advanceTimersByTimeAsync(100);
+
+		expect(scrollBy).not.toHaveBeenCalled();
+
+		document.dispatchEvent(pointerEvent('pointerup', { clientX: 980, clientY: 300 }));
+
+		// Fully off-screen region (1200→1600 clipped away by the 1024 window):
+		// the pointer is outside the (empty) clipped rect → neutral, no crash.
+		const offscreen = makeScrollRegion(1200, 100, 1600, 500);
+		const offScrollBy = vi.fn();
+		offscreen.scrollBy = offScrollBy;
+		const source2 = makeSource();
+		startDrag({ sourceEl: source2, scrollContainer: offscreen });
+		source2.dispatchEvent(pointerEvent('pointerdown', { clientX: 890, clientY: 300 }));
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 900, clientY: 305 }));
+		await vi.advanceTimersByTimeAsync(100);
+
+		expect(offScrollBy).not.toHaveBeenCalled();
+
+		document.dispatchEvent(pointerEvent('pointerup', { clientX: 900, clientY: 305 }));
+		restore();
 	});
 });

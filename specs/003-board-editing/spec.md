@@ -220,14 +220,15 @@ One module owns all formatting and ordering of the board file's content: it arra
 - Empty board (no release/activity/task/epic/story) — the empty-state buttons appear and creation flows must not throw.
 - Broken-link story card — the card cannot be dragged; deleting it removes the link only. Other operations on it (rename, duplicate, edit) are safely degraded or disabled.
 - Dropping an object onto its own slot — treated as a cancel (no change).
-- Drag & drop at the very first/last row of releases — the release highlights the first/last slot, auto-scrolls at the viewport edges, and the drop inserts or cancels accordingly.
+- Drag & drop at the very first/last row of releases — the release highlights the first/last slot, auto-scrolls at the board-area edges, and the drop inserts or cancels accordingly.
 - Double-click on an inline-edit field — the debounce must distinguish a double-click on the object from a single click on a card, so click-to-edit and double-click-to-rename do not fire simultaneously.
 - The name of a duplicate collides with an existing name — a fresh numeric suffix (n+1) is used; collisions never overwrite.
 - Two hierarchy notes share the same display title (e.g. two notes both titled `Untitled`, or titles differing only in case): they are distinct objects — each occupies its own release row / epic column, and stories, drops, adds, renames, duplicates, and deletes always act on the exact note targeted, never on every note with a matching title. Identity is the resolved note path, never the display title.
 - An object whose file is deleted externally (outside the plugin) — the link is retained and the card renders as broken; the board never crashes.
 - User notes in the board file body outside the link structure — never modified, re-ordered, or deleted by the formatting module.
 - Unassigned states (story with no release, activity/task/epic/release without a parent) keep the existing "Unassigned" rendering.
-- Auto-scroll near the viewport edge during a drag — the board scrolls visibly and smoothly; the visible highlight is always present near the cursor.
+- Auto-scroll near the board-area edge during a drag — the board scrolls visibly and smoothly; the visible highlight is always present near the cursor.
+- Side panel open during a drag — the activation bands stay inside the board's visible area; dragging the cursor over the panel is neutral (no auto-scroll).
 - Release title bar interactive elements (e.g. buttons) — drag must not start from them.
 - Keyboard focus — while inline editing or while the object has keyboard focus, Delete/Backspace and Space-pan must not be triggered.
 
@@ -246,7 +247,7 @@ One module owns all formatting and ordering of the board file's content: it arra
 - **FR-007**: During a move, the dragged object MUST render at 30% opacity in place; a ghost copy MUST appear at the cursor location at 45% opacity; the drop slot under the cursor MUST be highlighted with a 3px purple accent line/border (e.g. between two stories, between two releases).
 - **FR-008**: During a copy (drag & drop + Alt/Option), the original MUST keep its opacity; a ghost copy MUST appear with 45% opacity at the cursor; the drop slot MUST be highlighted with a 3px purple accent line/border.
 - **FR-009**: On drop, the object MUST appear in the new slot (or be copied), and the board file MUST be updated (single atomic write).
-- **FR-010**: During a drag, the board MUST auto-scroll in the cursor direction when the cursor approaches the viewport edge.
+- **FR-010**: During a drag, the board MUST auto-scroll in the cursor direction when the cursor enters the activation band at the edge of the board's visible area (the `view-content` drag & drop area). The band is anchored to that area rather than to the window/screen — open side panels cannot push it off the board — and sized per axis as a percentage of the area's dimensions capped at 60px, preserving a neutral central field at any window size.
 - **FR-011**: Dropping an object onto its own slot MUST be a no-op (cancel).
 - **FR-012**: Broken-link story cards MUST NOT be draggable; they may still be deleted or edited (the edit path degrades gracefully when the note is missing).
 - **FR-013**: Drag & drop MUST use pointer input (mouse/touch) and MUST respect mobile-touch patterns (long-press to start a drag where the platform requires it).
