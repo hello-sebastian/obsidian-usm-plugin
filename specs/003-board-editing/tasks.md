@@ -290,6 +290,16 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 
 ---
 
+## Phase 22: Refine — drag ghost stays glued to the cursor through auto-scroll (Priority: P3)
+
+**Purpose**: User-reported: during drag & drop with auto-scroll the ghost desynced from the cursor — the source element's viewport rect shifts as the board scrolls, and `syncGhost` recomputed the grab offset from that LIVE rect on every pointermove, so the scroll delta leaked into the ghost position and froze as a permanent offset once the cursor left the activation band. Fix: the grab offset is captured once at drag begin (from the begin rect `applyGhost` already receives) and reused frozen; `syncGhost` never reads the live source rect — auto-scroll, source detachment and mid-drag re-renders cannot desync it, and the ghost re-glues instantly on cursor re-entry. One regression test (ghost glued under source-rect movement: initial glue → unchanged after rect shift → re-glued on cursor return) proven red on the unfixed engine, green after.
+
+- [x] T040 [US1] Refine — drag ghost glued to the cursor through auto-scroll ([FR-007](spec.md), [FR-008](spec.md)) — `src/ui/drag-drop.ts`: `grabDX`/`grabDY` captured in `applyGhost` from the begin rect and reused frozen in `syncGhost`, the live `getBoundingClientRect()` read dropped; tests: `tests/unit/drag-drop.test.ts` — one ghost-glue regression test (proven red before the fix); SSOT synced: spec.md Edge Cases (ghost-glue bullet), research.md R-02 (Decision), data-model.md E-09, quickstart.md Q3 — verification: targeted drag-drop suite green (25/25), full suite 905/905, build + lint clean; live verification: M15 PASS (test-vault — ghost−cursor delta constant across scroll frames, re-glue on re-entry; user live-drag confirmed; see [checklists/manual-validation.md](checklists/manual-validation.md) M15)
+
+**Checkpoint**: During a drag with auto-scroll the ghost stays glued to the cursor (frozen grab offset) — no drift while the board scrolls, no permanent offset after cursor re-entry; the 003 spec docs, quickstart and research carry no ghost-desync claims
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

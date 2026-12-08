@@ -90,7 +90,7 @@ Discarded on Enter (committed), Escape (discarded), or outside click (committed)
 |-------|------|-------|
 | `sourcePath` | `string` | Source object being dragged (story/epic/task/activity/release). |
 | `mode` | `'move' \| 'copy'` | `copy` when Alt/Option is held. |
-| `ghost` | `HTMLElement` | Preview clone at the cursor. |
+| `ghost` | `HTMLElement` | Preview clone glued to the cursor (grab offset frozen at drag begin; survives auto-scroll and source detachment). |
 | `highlightedSlot` | `{index: number, kind: 'before-story' \| 'after-story' \| 'before-epic' \| 'after-epic' \| 'before-task' \| 'after-task' \| 'before-activity' \| 'after-activity' \| 'between-releases'}` | The drop slot currently targeted. |
 | `autoScrollDirection` | `'up' \| 'down' \| 'left' \| 'right' \| null` | Edge-proximity state of the board's scroll region (the `view-content` area); band sized per R-02. |
 

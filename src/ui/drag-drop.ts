@@ -191,6 +191,10 @@ export function startDrag(options: DragStartOptions): DragSession {
 	let startY = 0;
 	let lastX = 0;
 	let lastY = 0;
+	// Grab offset frozen at drag begin — the ghost glues to the cursor for the
+	// whole drag (no live source-rect read: auto-scroll cannot desync it).
+	let grabDX = 0;
+	let grabDY = 0;
 	let longPressTimer: ReturnType<typeof setTimeout> | null = null;
 	let ghost: HTMLElement | null = null;
 	let highlight: HTMLElement | null = null;
@@ -199,6 +203,10 @@ export function startDrag(options: DragStartOptions): DragSession {
 	let lastSlot: SlotHighlight | null = null;
 
 	const applyGhost = (rect: DOMRect): void => {
+		// Capture the grab offset once, from the begin rect — syncGhost reuses it
+		// frozen for the whole drag (see the grabDX/grabDY declaration).
+		grabDX = startX - rect.left;
+		grabDY = startY - rect.top;
 		ghost =
 			options.ghostEl !== undefined
 				? options.ghostEl()
@@ -226,12 +234,9 @@ export function startDrag(options: DragStartOptions): DragSession {
 			return;
 		}
 		// The ghost follows the cursor, anchored where the user grabbed it.
-		const rect = sourceEl.getBoundingClientRect();
-		const grabX = startX - rect.left;
-		const grabY = startY - rect.top;
 		ghost.setCssProps({
-			'--usm-ghost-x': `${lastX - grabX}px`,
-			'--usm-ghost-y': `${lastY - grabY}px`,
+			'--usm-ghost-x': `${lastX - grabDX}px`,
+			'--usm-ghost-y': `${lastY - grabDY}px`,
 		});
 	};
 

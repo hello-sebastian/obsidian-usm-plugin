@@ -228,6 +228,7 @@ One module owns all formatting and ordering of the board file's content: it arra
 - User notes in the board file body outside the link structure — never modified, re-ordered, or deleted by the formatting module.
 - Unassigned states (story with no release, activity/task/epic/release without a parent) keep the existing "Unassigned" rendering.
 - Auto-scroll near the board-area edge during a drag — the board scrolls visibly and smoothly; the visible highlight is always present near the cursor.
+- Auto-scroll shifts the board under the cursor during a drag — the ghost stays glued to the cursor (its grab offset is frozen at drag begin), never drifts with the board content, and re-glues instantly when the cursor re-enters the board area.
 - Side panel open during a drag — the activation bands stay inside the board's visible area; dragging the cursor over the panel is neutral (no auto-scroll).
 - Release title bar interactive elements (e.g. buttons) — drag must not start from them.
 - Keyboard focus — while inline editing or while the object has keyboard focus, Delete/Backspace and Space-pan must not be triggered.

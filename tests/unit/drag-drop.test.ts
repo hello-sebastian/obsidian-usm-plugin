@@ -603,4 +603,65 @@ describe('drag & drop engine (T008)', () => {
 		document.dispatchEvent(pointerEvent('pointerup', { clientX: 900, clientY: 305 }));
 		restore();
 	});
+
+	it('keeps the ghost glued to the cursor when the board scrolls under it (FR-007/FR-008)', () => {
+		vi.useFakeTimers();
+		const restore = stubViewport(1024, 768);
+		const source = makeSource();
+		// Begin rect: the card sits at (60,180), 120×40 — pointerdown at
+		// (100,200) grabs it 40px right / 20px down of its top-left corner.
+		let rect = {
+			left: 60,
+			top: 180,
+			width: 120,
+			height: 40,
+			right: 180,
+			bottom: 220,
+			x: 60,
+			y: 180,
+			toJSON: () => ({}),
+		} as DOMRect;
+		source.getBoundingClientRect = () => rect;
+
+		startDrag({ sourceEl: source });
+		source.dispatchEvent(pointerEvent('pointerdown', { clientX: 100, clientY: 200 }));
+		// Exceeds the 5px threshold → drag begins. All coordinates stay neutral
+		// of the 60px-capped bands (x∈[0,60]∪[964,1024], y∈[0,60]∪[708,768]).
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 160, clientY: 200 }));
+
+		const ghost = document.body.querySelector('.usm-drag-ghost') as HTMLElement;
+		expect(ghost).not.toBeNull();
+		// Glued at begin: 160 − 40 / 200 − 20.
+		expect(ghost.style.getPropertyValue('--usm-ghost-x')).toBe('120px');
+		expect(ghost.style.getPropertyValue('--usm-ghost-y')).toBe('180px');
+
+		// The board scrolls under the source: its viewport rect shifts −30px
+		// on both axes (a vertical auto-scroll shifts top the same way).
+		rect = {
+			left: 30,
+			top: 150,
+			width: 120,
+			height: 40,
+			right: 150,
+			bottom: 190,
+			x: 30,
+			y: 150,
+			toJSON: () => ({}),
+		} as DOMRect;
+		// Same cursor position — the frozen grab offset keeps the ghost glued.
+		// RED on unfixed code: the live rect read absorbs the shift (grabX = 70)
+		// and the ghost slides to '90px'; the y read absorbs the top shift too.
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 160, clientY: 200 }));
+		expect(ghost.style.getPropertyValue('--usm-ghost-x')).toBe('120px');
+		expect(ghost.style.getPropertyValue('--usm-ghost-y')).toBe('180px');
+
+		// Cursor returns on both axes: re-glued at 100 − 40 = 60 / 180 − 20 = 160.
+		// RED on unfixed code: the stale offset persists and slides to '30px'.
+		document.dispatchEvent(pointerEvent('pointermove', { clientX: 100, clientY: 180 }));
+		expect(ghost.style.getPropertyValue('--usm-ghost-x')).toBe('60px');
+		expect(ghost.style.getPropertyValue('--usm-ghost-y')).toBe('160px');
+
+		document.dispatchEvent(pointerEvent('pointerup', { clientX: 100, clientY: 180 }));
+		restore();
+	});
 });
