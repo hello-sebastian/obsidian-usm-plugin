@@ -1005,13 +1005,21 @@ describe('catalog CLI — determinism + idempotence gate (US6 / T019)', () => {
 			const r = spawnSync('git', ['status', '--porcelain'], { cwd: REPO, encoding: 'utf8' });
 			return r.stdout.trim();
 		};
+		// The catalog page is a committed artifact (005); generation must
+		// leave it untouched — fingerprint its contents, not its absence.
+		const catalogDir = join(REPO, 'docs', 'design-system-catalog');
+		const catalogFingerprint = (): string =>
+			existsSync(catalogDir)
+				? walk(catalogDir).sort().map((f) => `${f.slice(REPO.length)}:${hashFile(f)}`).join('\n')
+				: '';
 		const before = gitStatus();
 		const fingerprintBefore = sourceFingerprint();
+		const catalogBefore = catalogFingerprint();
 		const r = run(fixtureArgs(['--figma', FIXTURE_METADATA]));
 		expect(r.code).toBe(0);
 		expect(sourceFingerprint()).toBe(fingerprintBefore);
 		expect(gitStatus()).toBe(before);
-		expect(existsSync(join(REPO, 'docs', 'design-system-catalog'))).toBe(false);
+		expect(catalogFingerprint()).toBe(catalogBefore);
 	});
 
 	it('no plugin import of sync/ (or the catalog) anywhere in src/ — grep rule', () => {

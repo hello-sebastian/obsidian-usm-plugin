@@ -54,6 +54,14 @@ const BASELINE_PATH = join(
 /** Fail if a measurement exceeds the baseline by more than 20%. */
 const REGRESSION_TOLERANCE = 1.2;
 
+/**
+ * Absolute slack added to the 20% budget. jsdom timings on a busy machine
+ * flap by several ms; on the ~6ms model build a pure 20% budget (±1.2ms)
+ * fails on noise alone. The floor only loosens where noise dominates — the
+ * render budget stays dominated by its 20% term (~200ms on 30k cards).
+ */
+const ABS_FLOOR_MS = 2;
+
 interface Baseline {
 	modelBuildMs: number;
 	renderMs: number;
@@ -238,11 +246,11 @@ describe('T034 — render performance (FR-020, FR-024, SC-001, SC-010)', () => {
 		expect(
 			modelBuildMs,
 			`model build ${modelBuildMs.toFixed(2)}ms exceeds baseline ${baseline.modelBuildMs.toFixed(2)}ms by >20%`,
-		).toBeLessThanOrEqual(baseline.modelBuildMs * REGRESSION_TOLERANCE);
+		).toBeLessThanOrEqual(baseline.modelBuildMs * REGRESSION_TOLERANCE + ABS_FLOOR_MS);
 		expect(
 			renderMs,
 			`render ${renderMs.toFixed(2)}ms exceeds baseline ${baseline.renderMs.toFixed(2)}ms by >20%`,
-		).toBeLessThanOrEqual(baseline.renderMs * REGRESSION_TOLERANCE);
+		).toBeLessThanOrEqual(baseline.renderMs * REGRESSION_TOLERANCE + ABS_FLOOR_MS);
 	});
 
 	it('completes well within the 2-minute suite budget (SC-010)', () => {
