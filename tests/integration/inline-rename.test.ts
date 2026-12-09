@@ -321,4 +321,65 @@ describe('T021 — inline rename (US5)', () => {
 		);
 		expect(header?.textContent).toBe('S1 Renamed');
 	});
+
+	it('clicking another card while editing only exits the edit (FR-035 exit-only)', async () => {
+		const twoStories: Record<string, string> = {
+			...CONTENTS,
+		};
+		twoStories['Board.md'] = `${twoStories['Board.md']}\n- [[S2]]`;
+		twoStories['S2.md'] = [
+			'---',
+			'epic: "[[Epic]]"',
+			'release: "[[R1]]"',
+			'---',
+			'# S2',
+		].join('\n');
+		const vault = createBoardVault(twoStories);
+		const view = await mountBoardView(vault);
+
+		// Editor open on S1 (the double-click gate path).
+		const cardS1 = view.contentEl.querySelector<HTMLElement>(
+			'.usm-story-card-header[data-usm-path="S1.md"]',
+		);
+		expect(cardS1).not.toBeNull();
+		click(cardS1 as Element);
+		click(cardS1 as Element);
+		const input = view.contentEl.querySelector<HTMLInputElement>(
+			'.usm-inline-edit',
+		);
+		expect(input).not.toBeNull();
+		if (input !== null) {
+			input.value = 'S1 exited';
+		}
+
+		// The exiting press must reach the session's document-capture
+		// pointerdown listener: attach the board tree (as Obsidian does) —
+		// events from a detached tree never propagate to `document`. The
+		// file's afterEach clears body, so nothing leaks.
+		document.body.appendChild(view.contentEl);
+
+		// The press that exits the edit: pointerdown + the click completing
+		// it, twice — the gate-window gesture that used to open S2's editor.
+		// Fake timers: the gate's deferred single-click must not fire
+		// openNote(S2) after the test ends.
+		vi.useFakeTimers();
+		const press = (el: Element): void => {
+			el.dispatchEvent(
+				new Event('pointerdown', { bubbles: true, cancelable: true }),
+			);
+			click(el);
+		};
+		const cardS2 = view.contentEl.querySelector<HTMLElement>(
+			'.usm-story-card-header[data-usm-path="S2.md"]',
+		);
+		expect(cardS2).not.toBeNull();
+		press(cardS2 as Element);
+		press(cardS2 as Element);
+
+		// The exiting press only ends the edit: S1's name is saved, and
+		// S2's editor never opens.
+		expect(vault.content('S1.md')).toContain('story: "S1 exited"');
+		expect(view.contentEl.querySelector('.usm-inline-edit')).toBeNull();
+		expect(vault.content('S2.md')).toBe(twoStories['S2.md']);
+	});
 });

@@ -300,6 +300,16 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 
 ---
 
+## Phase 23: Refine — exiting an inline edit consumes the trailing click (Priority: P3)
+
+**Purpose**: User-reported: while inline editing was active, clicking another interactive object — with the intention of only exiting the edit — also triggered that object's action (e.g. clicking another card opened that card's editor). Root cause: `click` is a separate synthesized event — the capture-phase `pointerdown` suppressor commits and stops the press, but cancelling `pointerdown` does not cancel the click that follows, so the trailing click still reached the board's handlers (card gate → open-note / double-click rename). Fix: after the outside-press commit, a one-shot document-capture click suppressor swallows the click completing the exiting press (stopPropagation + preventDefault + self-removal, 300 ms cleanup timeout), mirroring the drag engine's trailing-click suppression; clicks inside the field are untouched. Two regression tests (unit: the trailing click never reaches a board listener + inside-input clicks pass through; integration: a full press on a second card only exits the edit, with the board tree attached to `document.body` so the document-capture listener receives the press) proven red on the unfixed module.
+
+- [X] T041 [US5] Refine — exiting an inline edit triggers no other board interaction ([FR-033](spec.md), [FR-035](spec.md), [E-08](data-model.md)) — `src/ui/inline-edit.ts`: `onPointerDown` registers a one-shot document-capture click suppressor after the outside-press commit (module header comment corrected to the consumption contract); tests: `tests/unit/inline-edit.test.ts` — trailing-click consumption + inside-input pass-through guard, `tests/integration/inline-rename.test.ts` — reported-scenario regression (both proven red before the fix); SSOT synced: spec.md FR-035 + US5 acceptance scenario 4 — verification: targeted suites green (21/21), full suite 907/907, build + lint clean (0 errors)
+
+**Checkpoint**: While an inline edit is active, the click completing an outside press only ends the edit — no linked note opens, no other object's editor opens, no add flow fires; inside-field clicks (caret placement) unaffected; the 003 spec carries the consumption clause in FR-035 and acceptance scenario 4
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

@@ -4,8 +4,8 @@
  * Covers the inline editor lifecycle:
  * - Enter commits the trimmed value (FR-033); the target content is restored.
  * - Escape cancels — nothing is persisted, the target is restored (FR-033).
- * - Outside-click commits (FR-035), and the press never reaches the board
- *   (the capture-phase listener stops propagation).
+ * - Outside-click commits (FR-035) and consumes the press: neither the
+ *   pointerdown nor the click completing it reaches the board.
  * - Board-level shortcuts are suppressed while active (FR-032).
  * - Smooth-scroll into view when the field starts outside the viewport
  *   (FR-034).
@@ -103,10 +103,12 @@ describe('startInlineEdit (T007)', () => {
 		document.body.removeChild(target);
 	});
 
-	it('commits on outside-click (FR-035) and stops the press from reaching the board', () => {
+	it('commits on outside-click (FR-035) and consumes the press so the board never reacts', () => {
 		const target = makeTarget();
-		const boardListener = vi.fn();
-		document.body.addEventListener('pointerdown', boardListener);
+		const boardPointerDown = vi.fn();
+		const boardClick = vi.fn();
+		document.body.addEventListener('pointerdown', boardPointerDown);
+		document.body.addEventListener('click', boardClick);
 
 		const onCommit = vi.fn();
 		const session = startInlineEdit({
@@ -122,14 +124,50 @@ describe('startInlineEdit (T007)', () => {
 		const outside = document.createElement('button');
 		document.body.appendChild(outside);
 		outside.dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true }));
+		// The click completing the press is a separate synthesized event —
+		// it must be consumed too, or the board reacts to the exiting press.
+		const clickEvt = new MouseEvent('click', { bubbles: true, cancelable: true });
+		outside.dispatchEvent(clickEvt);
 
 		expect(onCommit).toHaveBeenCalledTimes(1);
 		expect(onCommit).toHaveBeenCalledWith('Outside title');
-		expect(boardListener).not.toHaveBeenCalled();
+		expect(boardPointerDown).not.toHaveBeenCalled();
+		expect(boardClick).not.toHaveBeenCalled();
+		expect(clickEvt.defaultPrevented).toBe(true);
 
 		document.body.removeChild(outside);
 		document.body.removeChild(target);
-		document.body.removeEventListener('pointerdown', boardListener);
+		document.body.removeEventListener('pointerdown', boardPointerDown);
+		document.body.removeEventListener('click', boardClick);
+	});
+
+	it('does not suppress clicks inside the input (caret placement stays usable)', () => {
+		const target = makeTarget();
+		const boardClick = vi.fn();
+		document.body.addEventListener('click', boardClick);
+
+		const session = startInlineEdit({
+			target,
+			targetPath: 'Story.md',
+			kind: 'story',
+			initialValue: 'Old title',
+			label: 'Rename story',
+			onCommit: vi.fn(),
+		});
+
+		const clickEvt = new MouseEvent('click', { bubbles: true, cancelable: true });
+		session.el.dispatchEvent(clickEvt);
+
+		// Inside presses are normal editing gestures: they pass through
+		// (the card-level `.usm-inline-edit` guard filters them) and the
+		// session stays active.
+		expect(session.isActive()).toBe(true);
+		expect(boardClick).toHaveBeenCalledTimes(1);
+		expect(clickEvt.defaultPrevented).toBe(false);
+
+		document.body.removeEventListener('click', boardClick);
+		session.destroy();
+		document.body.removeChild(target);
 	});
 
 	it('suppresses board-level shortcuts while the editor is active (FR-032)', () => {

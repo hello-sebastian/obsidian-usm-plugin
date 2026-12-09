@@ -11,9 +11,11 @@
  *   module never writes by itself.
  * - Escape cancels: `onCancel` is called and nothing is persisted.
  * - Outside-click commits (FR-035): a document-level capture listener
- *   stops the click from reaching the board — so the press that caused
- *   the commit cannot also trigger the board's own click-to-open/
- *   double-click handlers.
+ *   commits on the outside press; `click` is a separate synthesized
+ *   event, so a one-shot capture listener swallows the click completing
+ *   that press — the exiting press triggers no board interaction
+ *   (click-to-open / double-click rename), mirroring the drag engine's
+ *   trailing-click suppression.
  * - Shortcuts while the editor is active are suppressed by stopping the
  *   input's keydown propagation, so Space-panning, Backspace/Delete and
  *   other board-level shortcuts never fire mid-edit (FR-032).
@@ -114,12 +116,23 @@ export function startInlineEdit(options: InlineEditOptions): InlineEditSession {
 			return;
 		}
 		// Outside-click commits (FR-035). In the capture phase on the
-		// document, so the press never reaches the board's own
-		// click-to-open / double-click handlers.
+		// document, so the press never reaches the board's own handlers.
 		if (evt.target instanceof Node && !input.contains(evt.target)) {
 			evt.stopPropagation();
 			evt.preventDefault();
 			commit();
+			// `click` is a separate synthesized event — cancelling the
+			// pointerdown does not prevent it. Swallow the click completing
+			// the exiting press so the board cannot react to it (opening the
+			// clicked card, renaming it, …). One-shot, mirroring the drag
+			// engine's trailing-click suppression.
+			const suppressClick = (clickEvt: MouseEvent): void => {
+				clickEvt.stopPropagation();
+				clickEvt.preventDefault();
+				document.removeEventListener('click', suppressClick, true);
+			};
+			document.addEventListener('click', suppressClick, true);
+			setTimeout(() => document.removeEventListener('click', suppressClick, true), 300);
 		}
 	};
 
