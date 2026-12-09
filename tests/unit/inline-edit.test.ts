@@ -9,6 +9,8 @@
  * - Board-level shortcuts are suppressed while active (FR-032).
  * - Smooth-scroll into view when the field starts outside the viewport
  *   (FR-034).
+ * - The body class `usm-inline-editing` marks the session so the board
+ *   reads inert while editing (FR-035: hover affordances off).
  * - The double-click gate defers the single-click action and cancels it
  *   when a second click lands (FR-030).
  */
@@ -25,6 +27,9 @@ patchHTMLElement();
 afterEach(() => {
 	vi.restoreAllMocks();
 	vi.useRealTimers();
+	// The session lifecycle adds a body class; reset it so a mid-test
+	// failure cannot leak it into other tests (panning.test.ts pattern).
+	document.body.classList.remove('usm-inline-editing');
 });
 
 /** Build a target with a recognizable child node (its pre-edit content). */
@@ -278,6 +283,71 @@ describe('startInlineEdit (T007)', () => {
 		expect(onCancel).not.toHaveBeenCalled();
 		expect(session.isActive()).toBe(false);
 		expect(target.textContent).toBe('Original title');
+		document.body.removeChild(target);
+	});
+
+	it('marks the board inert while editing: body class present on start, removed on commit (FR-035)', () => {
+		const target = makeTarget();
+		const session = startInlineEdit({
+			target,
+			targetPath: 'Story.md',
+			kind: 'story',
+			initialValue: 'Old title',
+			label: 'Rename story',
+			onCommit: vi.fn(),
+		});
+
+		// Presence first: the class must appear at session start (the
+		// hover-inert CSS keys off it), so the removal assertions below
+		// are genuinely red on a module that never adds it.
+		expect(document.body.classList.contains('usm-inline-editing')).toBe(true);
+
+		session.commit();
+
+		expect(document.body.classList.contains('usm-inline-editing')).toBe(false);
+		document.body.removeChild(target);
+	});
+
+	it('removes the body class when Escape cancels (FR-035)', () => {
+		const target = makeTarget();
+		const session = startInlineEdit({
+			target,
+			targetPath: 'Story.md',
+			kind: 'story',
+			initialValue: 'Old title',
+			label: 'Rename story',
+			onCommit: vi.fn(),
+			onCancel: vi.fn(),
+		});
+
+		expect(document.body.classList.contains('usm-inline-editing')).toBe(true);
+
+		session.el.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+		);
+
+		expect(document.body.classList.contains('usm-inline-editing')).toBe(false);
+		document.body.removeChild(target);
+	});
+
+	it('removes the body class on destroy() without committing (FR-035)', () => {
+		const target = makeTarget();
+		const onCommit = vi.fn();
+		const session = startInlineEdit({
+			target,
+			targetPath: 'Story.md',
+			kind: 'story',
+			initialValue: 'Old title',
+			label: 'Rename story',
+			onCommit,
+		});
+
+		expect(document.body.classList.contains('usm-inline-editing')).toBe(true);
+
+		session.destroy();
+
+		expect(document.body.classList.contains('usm-inline-editing')).toBe(false);
+		expect(onCommit).not.toHaveBeenCalled();
 		document.body.removeChild(target);
 	});
 });

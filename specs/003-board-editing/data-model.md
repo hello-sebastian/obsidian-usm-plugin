@@ -82,7 +82,7 @@ One ordered list of entries per body line, parsed from the board file body:
 | `kind` | `'story' \| 'release' \| 'activity' \| 'task' \| 'epic'` | |
 | `value` | `string` | Current input text. |
 
-Discarded on Enter (committed), Escape (discarded), or outside click (committed). Never persisted.
+Discarded on Enter (committed), Escape (discarded), or outside click (committed); also discarded (no write) when the board DOM is torn down — view close, board re-render, or file unload. Never persisted.
 
 ## E-09: Drag session (ephemeral)
 

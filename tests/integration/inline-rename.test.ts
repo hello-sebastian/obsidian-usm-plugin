@@ -26,6 +26,9 @@ import {
 	mountBoardView,
 	captureMenu,
 } from '../helpers/mock-board-vault';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 patchHTMLElement();
 
@@ -73,6 +76,9 @@ afterEach(() => {
 	vi.restoreAllMocks();
 	vi.useRealTimers();
 	document.body.innerHTML = '';
+	// body.innerHTML does not reset body classes — the inline-edit
+	// lifecycle adds `usm-inline-editing`; clear it between tests.
+	document.body.classList.remove('usm-inline-editing');
 });
 
 describe('T021 — inline rename (US5)', () => {
@@ -381,5 +387,99 @@ describe('T021 — inline rename (US5)', () => {
 		expect(vault.content('S1.md')).toContain('story: "S1 exited"');
 		expect(view.contentEl.querySelector('.usm-inline-edit')).toBeNull();
 		expect(vault.content('S2.md')).toBe(twoStories['S2.md']);
+	});
+});
+
+describe('T042 — hover inertness during inline edit (FR-035)', () => {
+	/** Open the context-menu Rename editor on R1 (the standard trigger). */
+	const openReleaseRename = (view: { contentEl: HTMLElement }): HTMLInputElement | null => {
+		const items = captureMenu();
+		const title = view.contentEl.querySelector<HTMLElement>(
+			'.usm-release-title[data-usm-path="R1.md"]',
+		);
+		title?.dispatchEvent(
+			new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
+		);
+		items.find((item) => item.title === 'Rename')?.click?.();
+		return view.contentEl.querySelector<HTMLInputElement>('.usm-inline-edit');
+	};
+
+	it('closing the view mid-edit disposes the session: no body-class leak, no write', async () => {
+		const vault = createBoardVault(CONTENTS);
+		const view = await mountBoardView(vault);
+		const input = openReleaseRename(view);
+		expect(input).not.toBeNull();
+		// Sentinel: a regressed teardown that commits would write this
+		// value, so the no-write assertion below actually bites.
+		if (input !== null) {
+			input.value = 'discarded-close';
+		}
+		expect(document.body.classList.contains('usm-inline-editing')).toBe(true);
+
+		await (view as unknown as { onClose(): Promise<void> }).onClose();
+
+		expect(document.body.classList.contains('usm-inline-editing')).toBe(false);
+		expect(vault.content('R1.md')).toBe(CONTENTS['R1.md']);
+	});
+
+	it('a live-update re-render mid-edit disposes the session: no body-class leak, no write', async () => {
+		const vault = createBoardVault(CONTENTS);
+		const view = await mountBoardView(vault);
+		const input = openReleaseRename(view);
+		expect(input).not.toBeNull();
+		// Sentinel: a regressed teardown that commits would write this
+		// value, so the no-write assertion below actually bites.
+		if (input !== null) {
+			input.value = 'discarded-rerender';
+		}
+		expect(document.body.classList.contains('usm-inline-editing')).toBe(true);
+
+		// The debounced live-update watcher re-renders the board (250 ms) —
+		// the same trigger the stale-closure test above uses; it drives the
+		// real refreshMap() → renderMap() path that empties contentEl.
+		vault.fire('changed', vault.file('Board.md'));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 350);
+		});
+
+		expect(document.body.classList.contains('usm-inline-editing')).toBe(false);
+		expect(vault.content('R1.md')).toBe(CONTENTS['R1.md']);
+	});
+
+	it('unloading the file mid-edit disposes the session: no body-class leak, no write', async () => {
+		const vault = createBoardVault(CONTENTS);
+		const view = await mountBoardView(vault);
+		const input = openReleaseRename(view);
+		expect(input).not.toBeNull();
+		// Sentinel: a regressed teardown that commits would write this
+		// value, so the no-write assertion below actually bites.
+		if (input !== null) {
+			input.value = 'discarded-unload';
+		}
+		expect(document.body.classList.contains('usm-inline-editing')).toBe(true);
+
+		await view.onUnloadFile(vault.file('Board.md'));
+
+		expect(document.body.classList.contains('usm-inline-editing')).toBe(false);
+		expect(vault.content('R1.md')).toBe(CONTENTS['R1.md']);
+	});
+
+	it('styles.css carries the FR-035 inert rule pair, scoped to map descendants', () => {
+		const cssPath = join(dirname(fileURLToPath(import.meta.url)), '../../styles.css');
+		const css = readFileSync(cssPath, 'utf8');
+
+		// Scoped inertness: every map descendant except the editor stops
+		// hit-testing while the body class is set — no :hover fires.
+		const scoped = /body\.usm-inline-editing\s+\.usm-board-map\s+\*:not\(\.usm-inline-edit\)\s*\{[^}]*pointer-events:\s*none/.exec(css);
+		expect(scoped).not.toBeNull();
+		// The editor keeps pointer events: the property is inherited, so
+		// the exemption must be explicit.
+		const exempt = /body\.usm-inline-editing\s+\.usm-board-map\s+\.usm-inline-edit\s*\{[^}]*pointer-events:\s*auto/.exec(css);
+		expect(exempt).not.toBeNull();
+		// Regression guard: a bare `body.usm-inline-editing *` rule would
+		// zero the map container's own pointer-events (outside-press
+		// pointerdown + scrolling) — the same guard pan-mode-isolation uses.
+		const bare = /body\.usm-inline-editing\s+\*(?![\w.-])[^{]*\{[^}]*pointer-events:\s*none/.exec(css);
+		expect(bare).toBeNull();
 	});
 });

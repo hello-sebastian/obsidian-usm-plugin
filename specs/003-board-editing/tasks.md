@@ -310,6 +310,16 @@ description: "Task list for board editing & interactions (drag & drop, add, rena
 
 ---
 
+## Phase 24: Refine — inline edit leaves the board inert (no hover affordances) (Priority: P3)
+
+**Purpose**: User-reported: while inline editing was active, hover affordances on all other board elements kept firing (card border accents, hover-revealed add buttons, header-link backgrounds, pointer cursors), suggesting those elements were interactive even though the edit suppresses every interaction except exiting. Root cause: no state hook existed for inline edit — the repo already owns the exact mechanism for the other two board modes (Space-pan, d&d): a body-class hook plus `pointer-events: none` on `.usm-board-map` descendants (the FR-070 gesture surface). Fix: the session adds `usm-inline-editing` to `<body>` at start and removes it in `teardown()` (the single chokepoint every terminal path passes through); CSS turns every map descendant except the editor inert (the input keeps `pointer-events: auto` — the property is inherited, so the exemption must be explicit). Lifecycle hygiene folded in: inline-edit sessions were fire-and-forget, so the view now retains the active session and disposes it wherever the board DOM is torn down (`renderMap`, `cleanupRender`, `onClose`, the `render()` null-file branch — mirroring the `pan?.dispose()` precedent, plus a defensive dispose before each re-assignment); mid-edit teardown discards the edit with no write, retiring the pre-existing zombie session that committed a stray write on the next press anywhere. Seven tests (unit: class lifecycle presence-first on commit / Escape / destroy; integration: close, live-update re-render and unload leak guards + a static CSS rule assertion with a bare-`*` regression guard) proven red on the unfixed module.
+
+- [x] T042 [US5] Refine — inline edit leaves the board inert while editing ([FR-035](spec.md), [E-08](data-model.md)) — `src/ui/inline-edit.ts`: body class `usm-inline-editing` added at session start, removed in `teardown()`; `src/obsidian/board-view.ts`: `inlineEditSession` retained at both `startInlineEdit` call sites (defensive dispose before each re-assignment), disposed at every board-DOM teardown site (`renderMap()`, `cleanupRender()`, `onClose()`, the `render()` null-file branch); `styles.css`: FR-035 inert rule pair (scoped `pointer-events: none` excluding `.usm-inline-edit` + explicit `auto` exemption) after the FR-070 gesture-surface rule; tests: `tests/unit/inline-edit.test.ts` (3 class-lifecycle cases, presence-first) + `tests/integration/inline-rename.test.ts` (3 leak guards + static CSS assertion; both files' cleanup hooks reset the class) — proven red before the fix; SSOT synced: spec.md FR-035 + US5 acceptance scenario 7, data-model.md E-08 discard paths — verification: targeted suites green (28/28), full suite 914/914, build + lint clean (0 errors)
+
+**Checkpoint**: While an inline edit is active, no other board element shows a hover affordance (highlights and pointer cursors read as inert) and the editor stays fully interactive; affordances resume on every end path (commit, Escape, outside press, destroy) and on view close / re-render / file unload; the 003 spec carries the hover clause in FR-035 and acceptance scenario 7
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

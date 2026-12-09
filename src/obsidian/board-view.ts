@@ -41,7 +41,7 @@ import {
 	sanitizeFileName,
 	UNTITLED,
 } from '../domain/templates';
-import { startInlineEdit } from '../ui/inline-edit';
+import { startInlineEdit, type InlineEditSession } from '../ui/inline-edit';
 import {
 	buildObjectMenu,
 	showObjectContextMenu,
@@ -150,6 +150,13 @@ export class BoardView extends FileView {
 	 * guarding board actions while panning (T034, FR-070).
 	 */
 	private pan: SpacePanHandle | null = null;
+
+	/**
+	 * The active inline-edit session (FR-035): disposed wherever the board
+	 * DOM is torn down (re-render, unload, close) so the body class marking
+	 * the edit — and the session's document listener — cannot outlive it.
+	 */
+	private inlineEditSession: InlineEditSession | null = null;
 
 	/** The last built grid model (used by the renderer / debug panel). */
 	private model: GridModel | null = null;
@@ -311,6 +318,8 @@ export class BoardView extends FileView {
 		this.viewSwitchActionEl = null;
 		this.pan?.dispose();
 		this.pan = null;
+		this.inlineEditSession?.destroy();
+		this.inlineEditSession = null;
 		await super.onClose();
 	}
 
@@ -358,6 +367,11 @@ export class BoardView extends FileView {
 	 */
 	private render(): void {
 		if (this.file === null) {
+			// This branch empties the board DOM like every other teardown
+			// site: dispose any active session so the body class marking
+			// it can never outlive the board (FR-035).
+			this.inlineEditSession?.destroy();
+			this.inlineEditSession = null;
 			this.contentEl.empty();
 			return;
 		}
@@ -372,6 +386,8 @@ export class BoardView extends FileView {
 	 * Clean up the renderer, debug panel, and model.
 	 */
 	private cleanupRender(): void {
+		this.inlineEditSession?.destroy();
+		this.inlineEditSession = null;
 		this.model = null;
 		this.relevantPaths = new Set();
 		this.mapContainerEl?.empty();
@@ -410,6 +426,12 @@ export class BoardView extends FileView {
 				this.relevantPaths.add(link.targetPath);
 			}
 		}
+
+		// A re-render replaces the board DOM: dispose any active inline
+		// edit first — its input is about to be detached, and the body
+		// class marking it must not leak (FR-035).
+		this.inlineEditSession?.destroy();
+		this.inlineEditSession = null;
 
 		this.contentEl.empty();
 		const container = this.contentEl.createDiv({ cls: 'usm-board-map' });
@@ -1139,7 +1161,11 @@ export class BoardView extends FileView {
 		if (target === null || !(target instanceof HTMLElement)) {
 			return;
 		}
-		startInlineEdit({
+		// Defensive: never orphan a prior session — the re-entry guard is
+		// per-element, and the no-orphan invariant should not rest on the
+		// inertness CSS alone (unreachable via the board UI today).
+		this.inlineEditSession?.destroy();
+		this.inlineEditSession = startInlineEdit({
 			target,
 			targetPath: path,
 			kind,
@@ -1485,7 +1511,9 @@ export class BoardView extends FileView {
 		if (current.querySelector('.usm-inline-edit') !== null) {
 			return;
 		}
-		startInlineEdit({
+		// Defensive: never orphan a prior session (see startInlineEditForPath).
+		this.inlineEditSession?.destroy();
+		this.inlineEditSession = startInlineEdit({
 			target: current,
 			targetPath: target.path,
 			kind: target.kind,

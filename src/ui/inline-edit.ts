@@ -19,6 +19,10 @@
  * - Shortcuts while the editor is active are suppressed by stopping the
  *   input's keydown propagation, so Space-panning, Backspace/Delete and
  *   other board-level shortcuts never fire mid-edit (FR-032).
+ * - While active, the body carries `usm-inline-editing`: the board CSS
+ *   turns every element except the input inert, so no :hover affordance
+ *   suggests interactivity the edit suppresses (FR-035) — the same
+ *   body-hook mechanism the pan/drag gestures use (FR-070).
  *
  * The trigger-side debounce (distinguishing a single click from a
  * double-click so rename does not fire alongside the card's
@@ -81,6 +85,7 @@ export function startInlineEdit(options: InlineEditOptions): InlineEditSession {
 	const teardown = (): void => {
 		options.target.removeEventListener('keydown', onKeydown);
 		document.removeEventListener('pointerdown', onPointerDown, true);
+		document.body.classList.remove('usm-inline-editing');
 		if (input.parentNode !== null) {
 			input.parentNode.removeChild(input);
 		}
@@ -165,6 +170,10 @@ export function startInlineEdit(options: InlineEditOptions): InlineEditSession {
 	options.target.appendChild(input);
 	options.target.addEventListener('keydown', onKeydown);
 	document.addEventListener('pointerdown', onPointerDown, true);
+	// Body-class hook for the hover-inert CSS (FR-035): removed in
+	// teardown(), the single chokepoint every terminal path passes
+	// through — no stale suppression on any end path.
+	document.body.classList.add('usm-inline-editing');
 
 	// Smooth-scroll the field into view when it starts outside the
 	// viewport (FR-034). Not instant: `behavior: 'smooth'`.

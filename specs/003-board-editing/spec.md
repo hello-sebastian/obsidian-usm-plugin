@@ -116,6 +116,7 @@ The user renames an object via the context menu or double-click (with a debounce
 4. **Given** inline editing is active, **When** the user clicks outside the field, **Then** the new name is saved and no other board interaction is triggered (the clicked object neither opens nor starts editing).
 5. **Given** the edit field is outside the viewport, **When** inline editing starts, **Then** the viewport scrolls visibly until the field is visible.
 6. **Given** inline editing is active, **When** the user presses Space or Backspace, **Then** neither panning nor deletion is triggered.
+7. **Given** inline editing is active, **When** the user hovers any other board element, **Then** no hover affordance appears (no highlight, no pointer cursor) — the element reads as inert until the edit ends.
 
 ---
 
@@ -279,7 +280,7 @@ One module owns all formatting and ordering of the board file's content: it arra
 - **FR-032**: While inline editing is active, keyboard shortcuts affecting deletion (Backspace / Delete), panning (Space), and other board-level shortcuts MUST be disabled.
 - **FR-033**: On Enter, the md file's title (frontmatter attribute) MUST be updated and the board re-rendered. The md file's body content is never modified by a rename. On click-outside, the name MUST be saved. On Escape, the edit MUST be cancelled with no write.
 - **FR-034**: If the edit field is outside the viewport when inline editing starts, the board MUST scroll visibly (not instantly) until the field is visible.
-- **FR-035**: While the inline editor is open, clicking outside the field saves the name and only exits the edit (see FR-033). The click that exits MUST NOT trigger any other board interaction: no linked note opens, no other object's editor opens, no add flow fires.
+- **FR-035**: While the inline editor is open, clicking outside the field saves the name and only exits the edit (see FR-033). The click that exits MUST NOT trigger any other board interaction: no linked note opens, no other object's editor opens, no add flow fires. While the editor is open, no other board element MUST display a hover affordance: highlights and pointer cursors read as inert until the edit ends, because they suggest interactivity the edit suppresses. The editor itself stays fully interactive.
 - **FR-036**: Rename MUST be per-object (the appropriate md file is updated, not other objects' files).
 
 **Delete (FR-037–FR-042)**
