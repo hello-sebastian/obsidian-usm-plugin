@@ -25,7 +25,7 @@ Everything below is built from **reusable components/instances** — no hand-dra
 
 ### Figma mapping — component set `Button` `204:462`
 
-Variants: `State = Default | Hover | Disabled` × `Variant = Ghost | Bordered | Filled`, plus `Variant = CTA` at `State = Default | Hover` — 11 variants.
+Variants: `State = Default | Hover | Disabled` × `Variant = Ghost | Bordered | Filled`, plus `Variant = CTA` at `State = Default | Hover | Disabled` — **12 variants** (Disabled×CTA `408:4071` added in the v2.8 quality package).
 
 - **NEW this round — Disabled variants** (clone of each Default + frame `opacity = 0.7`, matching `button[disabled]`):
   - `State=Disabled, Variant=Ghost` → `391:948`
@@ -34,8 +34,8 @@ Variants: `State = Default | Hover | Disabled` × `Variant = Ghost | Bordered | 
   - Default/Hover untouched.
 - **NEW this round — CTA variants** (Obsidian `mod-cta` = accent bg + white text), cloned **inside** the set from the corresponding Filled variants and restyled with the file's own tokens:
   - `State=Default, Variant=CTA` → `399:3749`: fill bound to `interactive/accent` (`VariableID:140:235`, #A07BC7); text bound to `text/on-accent` (`VariableID:141:238`, white).
-  - `State=Hover, Variant=CTA` → `399:3757`: fill bound to `interactive/accent-hover` (`VariableID:141:253`, #8665AA — the darker-accent hover treatment); same white text; keeps the set's hover accent stroke, matching how Bordered/Filled hover relate to their Defaults.
-  - No Disabled CTA (out of scope). Component-property→layer bindings re-written after the clone per the rule in flag #7; verified with temp instances (Label override applies on both variants), temps deleted.
+  - `State=Hover, Variant=CTA` → `399:3757`: fill bound to `interactive/accent-hover` (`VariableID:141:253`, #8665AA — the darker-accent hover treatment); same white text; **no stroke** — fill-only; the halo stroke was removed in the v2.8 quality package (pre-spec §11.6 pkt 5). Do not re-add.
+  - `State=Disabled, Variant=CTA` → `408:4071` (v2.8 package): Disabled treatment (`opacity 0.7`) on the CTA fill — completes the 3×4 variant grid. Component-property→layer bindings re-written after the clone per the rule in flag #7; verified with temp instances (Label override applies on both variants), temps deleted.
 - **Dropdown pattern (owner decision):** there is no separate Dropdown component and none should be created — a dropdown in this design system **is a Button instance with the icon slots enabled** (chevrons glyph in the right slot + Label). Example control nodes: `I356:1690;356:1232;377:601;356:1209;356:1585;356:1144;356:1578` (inside mock `356:1690`).
 - `Ghost` ≈ Obsidian's transparent/`.clickable-icon` button (hover fill `rgba(0,0,0,.067)` = `--background-modifier-hover`). ✔
 - `Bordered` / `Filled` are **Figma-side extensions** (`#E4E4E4` fill+stroke, 1.33px stroke, ~32.7px height). Obsidian's default button is borderless white + inset shadow at 30px — no core equivalent. ⚠ flagged.
@@ -64,10 +64,10 @@ Variants: `State = Default | Hover | Disabled` × `Variant = Ghost | Bordered | 
 - Built states live in frame **"Board files — settings states"** `391:972` (4 states, one `settings-group` master reused via instances):
   1. `State 1 — Normal (gate on)` `391:973`
   2. `State 2 — Gate OFF` `392:1277` (controls = Disabled buttons; gate warning shown **once** at section level)
-  3. `State 3 — Empty undo` `392:1602` (Undo disabled + "Nothing to undo yet.")
+  3. `State 3 — reserved (undo removed in v2.8; deferred mocks)` `392:1602` (renamed placeholder in v2.8 — do not build content into it; formerly "Empty undo")
   4. `State 4 — Multi-board` `392:1906`
 - ⚠ The `vertical-tab-content` master ships a **fixed trailing "Developer" settings-group** that cannot be removed; hide it per instance (`visible=false`).
-- ⚠ The `settings-group` master `356:1208` ships **stale pre-copy-fix default items in its Items Slot** ("Files structure"/"Files naming" with the old broken copy and duplicated warnings — the same content the mock `356:1690` displays). Every fresh instance inherits them: hide per instance (`visible=false`) or clean the master. The `setting-item` master `356:1143` likewise ships a default **"None" Button** in its control Slot — hide per instance on rows without a select.
+- ⚠ The `settings-group` master `356:1208` ships **stale pre-copy-fix default items in its Items Slot** ("Files structure"/"Files naming" with the old broken copy and duplicated warnings — the same stale content the read-only mock `356:1690` displays, including its visible Undo row; the mock is intentionally not updated — pre-spec D4). Every fresh instance inherits them: hide per instance (`visible=false`) or clean the master. The `setting-item` master `356:1143` likewise ships a default **"None" Button** in its control Slot — hide per instance on rows without a select.
 - ⚠ Instance sublayers whose ids dangle ("The node … does not exist") break `figma_capture_screenshot` for the whole frame. Cause observed: corrupted instances created via deep programmatic nesting; replace such instances instead of repairing them.
 - Option sets: per the owner decision, a dropdown is a **Button instance with the icon slots enabled** (pattern + example node ids in §1). The four state frames in `391:972` instead express options as multi-line **Description** helper text — a layout decision for the mock, not a component gap.
 
@@ -92,13 +92,14 @@ Variants: `State = Default | Hover | Disabled` × `Variant = Ghost | Bordered | 
 ### Figma mapping
 
 - **NEW component `Dialog` `394:2287`** (in the Components section) mirrors the DOM/CSS above: absolute `modal-bg` scrim + centered `modal` (560px, radius 12, 1px `#e4e4e4` inside stroke, the three `--shadow-l` layers, padding 16) with `modal-header` (title + close), `modal-content`, `modal-button-container` (Cancel = Ghost; Continue = Filled Button instances in the component's default row, swapped to the **CTA** variant on instance `394:2318`).
-- **Instance `Dialog — Duplicate file names` `394:2318`** carries the exact collision copy (title, `{count}` message, Continue/Cancel).
+- **Button order (owner decision, round #8): Obsidian-native — [Cancel] left, [primary/CTA] right.** Verified in installed Obsidian 1.14.5 (`obsidian.asar`): core modals build `addCancelButton()` → `addButton(…setCta()…)` with `setInitialFocus()` on the CTA (settings/account/merge dialogs). The repo's `ConfirmModal` (`src/ui/dialogs.ts`, actions first / Cancel last) is **not** the pattern for these dialogs — a conscious spec decision (pre-spec D6).
+- **Instance `Dialog — Duplicate file names` `394:2318`** carries the exact collision copy (title, `{count}` message, Continue/Cancel) and already matches the Obsidian-native order.
 
 ---
 
 ## 4. Flagged mismatches (can't express faithfully — do not fake)
 
-1. ~~No accent/CTA Button variant~~ **RESOLVED**: `State=Default, Variant=CTA` `399:3749` and `State=Hover, Variant=CTA` `399:3757` added to set `204:462` — accent bg bound to `interactive/accent` / `interactive/accent-hover`, white text bound to `text/on-accent`; Dialog instance `394:2318`'s Continue swapped to CTA (component `394:2287` default row unchanged). The hue mismatch vs Obsidian remains flagged separately (#4).
+1. ~~No accent/CTA Button variant~~ **RESOLVED**: `State=Default, Variant=CTA` `399:3749` and `State=Hover, Variant=CTA` `399:3757` added to set `204:462` — accent bg bound to `interactive/accent` / `interactive/accent-hover`, white text bound to `text/on-accent`; **plus `State=Disabled, Variant=CTA` `408:4071`** (v2.8 package — set is now 12 variants); Dialog instance `394:2318`'s Continue swapped to CTA (component `394:2287` default row unchanged). The hue mismatch vs Obsidian remains flagged separately (#4).
 2. **`cursor: not-allowed`** on disabled controls is inexpressible in Figma.
 3. **Bordered/Filled buttons** (`#E4E4E4`, 1.33px, ~32.7px) have no Obsidian core equivalent (Obsidian = white + inset shadow @30px).
 4. **Accent hue**: Figma `interactive/accent` `#A07BC7` vs Obsidian `~#8A5CF5 / #9873F6`.
