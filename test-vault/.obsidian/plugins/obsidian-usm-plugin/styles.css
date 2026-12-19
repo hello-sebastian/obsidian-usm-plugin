@@ -715,6 +715,21 @@ body.usm-dragging .usm-board-map * {
 	pointer-events: none;
 }
 
+/* Inline edit (FR-035): while the editor is open the board reads inert —
+no :hover affordance may suggest interactivity the edit suppresses (the
+exiting press is the only board interaction it allows). Same body-hook
+mechanism as the gesture surface above. Descendants only, and the editor
+itself keeps pointer-events: the property is inherited, so the input
+needs an explicit exemption or it would inherit `none` from its
+ancestors and become unclickable. */
+body.usm-inline-editing .usm-board-map *:not(.usm-inline-edit) {
+	pointer-events: none;
+}
+
+body.usm-inline-editing .usm-board-map .usm-inline-edit {
+	pointer-events: auto;
+}
+
 /* NOTE (T011): no dedicated split-layout CSS. The side-by-side split
 layout (T009) is native Obsidian leaves — the board stays in the left
 pane and the native Markdown editor opens in the right pane — so
